@@ -37,6 +37,8 @@ interface MagiskBootStudioProps {
   onSelectNodeInExplorer: (nodeId: string) => void;
   onSetActiveView: (view: 'dashboard' | 'editor' | 'plugins' | 'apktool' | 'magiskboot') => void;
   addTerminalLine: (text: string, type: 'info' | 'success' | 'warn' | 'error' | 'input') => void;
+  isExtractingBoot?: boolean;
+  setIsExtractingBoot?: (val: boolean) => void;
 }
 
 export const MagiskBootStudio: React.FC<MagiskBootStudioProps> = ({
@@ -47,6 +49,8 @@ export const MagiskBootStudio: React.FC<MagiskBootStudioProps> = ({
   onSelectNodeInExplorer,
   onSetActiveView,
   addTerminalLine,
+  isExtractingBoot = false,
+  setIsExtractingBoot,
 }) => {
   // 1. Diagnostics State
   const [magiskbootDiagnostic, setMagiskbootDiagnostic] = useState<{
@@ -209,6 +213,9 @@ export const MagiskBootStudio: React.FC<MagiskBootStudioProps> = ({
     addTerminalLine('===================================================', 'info');
     setLogs([]);
     setUnpackStatus('running');
+    if (setIsExtractingBoot) {
+      setIsExtractingBoot(true);
+    }
 
     try {
       let result;
@@ -217,44 +224,13 @@ export const MagiskBootStudio: React.FC<MagiskBootStudioProps> = ({
         // electron main.cjs resolves 'root/Projects/...' to absolute path automatically!
         result = await electronAPI.executeMagiskbootUnpack(targetFile);
       } else {
-        // Web demo simulated unpack
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        result = {
-          success: true,
-          logs: [
-            `Parsing boot image: [boot.img]`,
-            `HEADER_VER      [2]`,
-            `KERNEL_SZ       [14321504]`,
-            `RAMDISK_SZ      [3124502]`,
-            `SECOND_SZ       [0]`,
-            `EXTRA_SZ        [0]`,
-            `DTB_SZ          [241022]`,
-            `OS_VERSION      [14.0.0]`,
-            `OS_PATCH_LEVEL  [2026-06]`,
-            `PAGESIZE        [2048]`,
-            `CMDLINE         [console=ttyMSM0,115200n8 androidboot.hardware=qcom androidboot.console=ttyMSM0 earlycon=msm_geni_serial,0x884000 loop.max_part=7]`,
-            `RECOVERY        [0]`,
-            `RAMDISK_FMT     [gzip]`,
-            `KERNEL_FMT      [lz4_legacy]`,
-            `★ Uncompressing and extracting ramdisk.cpio...`,
-            `Unpacking partition control blocks into workspace directory.`,
-            `✔ Unpack complete!`
-          ].join('\n'),
-          parsedInfo: {
-            headerVer: '2',
-            kernelSize: '14,321,504 bytes (~13.6 MB)',
-            ramdiskSize: '3,124,502 bytes (~2.9 MB)',
-            secondSize: '0 bytes',
-            dtbSize: '241,022 bytes',
-            osVersion: '14.0.0',
-            osPatchLevel: '2026-06',
-            pageSize: '2048',
-            cmdline: 'console=ttyMSM0,115200n8 androidboot.hardware=qcom androidboot.console=ttyMSM0 earlycon=msm_geni_serial,0x884000 loop.max_part=7',
-            ramdiskFmt: 'gzip',
-            kernelFmt: 'lz4_legacy',
-          },
-          unpackedDir: `UnpackedBoot_${targetFile.split('/').pop()?.replace('.img', '')}`
-        };
+        // Full-stack Web API Unpack
+        const res = await fetch('/api/magiskboot/unpack', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bootImgPath: targetFile }),
+        });
+        result = await res.json();
       }
 
       if (result && result.success) {
@@ -276,6 +252,10 @@ export const MagiskBootStudio: React.FC<MagiskBootStudioProps> = ({
     } catch (err: any) {
       setUnpackStatus('failed');
       addTerminalLine(`❌ IPC unpack exception: ${err.message}`, 'error');
+    } finally {
+      if (setIsExtractingBoot) {
+        setIsExtractingBoot(false);
+      }
     }
   };
 
@@ -294,27 +274,22 @@ export const MagiskBootStudio: React.FC<MagiskBootStudioProps> = ({
     addTerminalLine('===================================================', 'info');
     setLogs([]);
     setRepackStatus('running');
+    if (setIsExtractingBoot) {
+      setIsExtractingBoot(true);
+    }
 
     try {
       let result;
       if (isElectron && electronAPI && electronAPI.executeMagiskbootRepack) {
         result = await electronAPI.executeMagiskbootRepack(targetFolder);
       } else {
-        // web simulation
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        result = {
-          success: true,
-          fileSize: 18451010,
-          rebuiltImgPath: 'C:\\AndroidKitchen\\Output\\repacked_boot.img',
-          logs: [
-            `Compiling boot partition headers...`,
-            `Injecting modified ramdisk default.prop configs...`,
-            `Injecting ramdisk init.rc edits...`,
-            `Repacking boot.img partition stream...`,
-            `Rebuilt complete. Output write successful!`,
-            `Output path: C:\\AndroidKitchen\\Output\\UnpackedBoot_boot_rebuilt.img`
-          ].join('\n')
-        };
+        // Full-stack Web API Repack
+        const res = await fetch('/api/magiskboot/repack', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ unpackedFolderId: targetFolder }),
+        });
+        result = await res.json();
       }
 
       if (result && result.success) {
@@ -334,6 +309,10 @@ export const MagiskBootStudio: React.FC<MagiskBootStudioProps> = ({
     } catch (err: any) {
       setRepackStatus('failed');
       addTerminalLine(`❌ IPC repack exception: ${err.message}`, 'error');
+    } finally {
+      if (setIsExtractingBoot) {
+        setIsExtractingBoot(false);
+      }
     }
   };
 

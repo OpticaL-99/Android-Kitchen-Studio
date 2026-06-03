@@ -27,13 +27,16 @@ interface CodeEditorProps {
   onSelectTab: (id: string) => void;
   onCloseTab: (id: string) => void;
   onUpdateFileContent: (fileId: string, content: string) => void;
+  isExtractingBoot?: boolean;
 }
 
 const isBinaryFile = (fileName: string): boolean => {
   const name = fileName.toLowerCase();
-  const binaryNames = ['boot.img', 'kernel', 'image', 'image.gz', 'image.lz4', 'dtb', 'dtbo.img', 'vbmeta.img'];
-  if (binaryNames.includes(name)) return true;
-  if (name.endsWith('.img') || name.endsWith('.gz') || name.endsWith('.lz4') || name.endsWith('.dtb') || name.endsWith('.bin') || name.endsWith('.apk') || name.endsWith('.so') || name.endsWith('.jar')) {
+  // Keep binary detection for boot.img, kernel, Image.gz, dtb, vbmeta, .so, .bin.
+  if (name === 'boot.img' || name === 'kernel' || name === 'image.gz' || name === 'dtb' || name === 'vbmeta' || name === 'vbmeta.img') {
+    return true;
+  }
+  if (name.endsWith('.img') || name.endsWith('.gz') || name.endsWith('.so') || name.endsWith('.bin') || name.endsWith('.dtb')) {
     return true;
   }
   return false;
@@ -46,6 +49,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   onSelectTab,
   onCloseTab,
   onUpdateFileContent,
+  isExtractingBoot = false,
 }) => {
   const [localContent, setLocalContent] = useState('');
   const [isSaved, setIsSaved] = useState(true);
@@ -432,44 +436,53 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           </div>
           <button
             onClick={handleManualSave}
-            disabled={isSaved}
+            disabled={isSaved || isExtractingBoot}
             className={`flex items-center gap-1 rounded px-2 py-1 text-[10px] font-semibold transition-all ${
-              isSaved 
+              isSaved || isExtractingBoot
                 ? 'bg-slate-900 text-slate-500 border border-slate-800 cursor-not-allowed'
                 : 'bg-amber-600 text-white hover:bg-amber-500 cursor-pointer'
             }`}
           >
             {isSaved ? <Check className="h-3 w-3" /> : <Save className="h-3 w-3" />}
-            {isSaved ? 'Synced' : 'Write Out'}
+            {isSaved ? 'Synced' : isExtractingBoot ? 'Locked' : 'Write Out'}
           </button>
         </div>
       </div>
 
       {/* Editor Workspace viewport */}
-      <div className="flex-1 min-h-0 bg-slate-900">
-        <MonacoEditor
-          height="100%"
-          language={determineEditorLanguage(activeNode.name)}
-          theme="vs-dark"
-          value={localContent}
-          onChange={handleEditorChange}
-          options={{
-            fontSize: 12,
-            fontFamily: 'JetBrains Mono, Fira Code, Courier New, monospace',
-            minimap: { enabled: false },
-            automaticLayout: true,
-            scrollbar: {
-              vertical: 'visible',
-              horizontal: 'visible',
-              verticalScrollbarSize: 8,
-              horizontalScrollbarSize: 8,
-            },
-            padding: { top: 12 },
-            cursorBlinking: 'smooth',
-            lineNumbersMinChars: 3,
-            folding: true,
-          }}
-        />
+      <div className="flex-1 min-h-0 bg-slate-900 flex flex-col">
+        {isExtractingBoot && (
+          <div className="flex items-center gap-2.5 bg-indigo-950/80 border-b border-indigo-900/50 px-4 py-2 text-[11px] font-mono font-semibold text-indigo-400 animate-pulse shrink-0 animate-in slide-in-from-top-2 duration-200">
+            <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+            <span>Sync Locked: MagiskBoot extraction in progress, raw text updates blocked.</span>
+          </div>
+        )}
+        <div className="flex-1 min-h-0">
+          <MonacoEditor
+            height="100%"
+            language={determineEditorLanguage(activeNode.name)}
+            theme="vs-dark"
+            value={localContent}
+            onChange={handleEditorChange}
+            options={{
+              fontSize: 12,
+              fontFamily: 'JetBrains Mono, Fira Code, Courier New, monospace',
+              minimap: { enabled: false },
+              automaticLayout: true,
+              readOnly: isExtractingBoot,
+              scrollbar: {
+                vertical: 'visible',
+                horizontal: 'visible',
+                verticalScrollbarSize: 8,
+                horizontalScrollbarSize: 8,
+              },
+              padding: { top: 12 },
+              cursorBlinking: 'smooth',
+              lineNumbersMinChars: 3,
+              folding: true,
+            }}
+          />
+        </div>
       </div>
 
       {/* Editor Bottom Info Stat line */}

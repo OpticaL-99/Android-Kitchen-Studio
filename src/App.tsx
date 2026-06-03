@@ -38,9 +38,11 @@ const getTimestamp = () => {
 
 const isBinaryFile = (fileName: string): boolean => {
   const name = fileName.toLowerCase();
-  const binaryNames = ['boot.img', 'kernel', 'image', 'image.gz', 'image.lz4', 'dtb', 'dtbo.img', 'vbmeta.img'];
-  if (binaryNames.includes(name)) return true;
-  if (name.endsWith('.img') || name.endsWith('.gz') || name.endsWith('.lz4') || name.endsWith('.dtb') || name.endsWith('.bin') || name.endsWith('.apk') || name.endsWith('.so') || name.endsWith('.jar')) {
+  // Keep binary detection for boot.img, kernel, Image.gz, dtb, vbmeta, .so, .bin.
+  if (name === 'boot.img' || name === 'kernel' || name === 'image.gz' || name === 'dtb' || name === 'vbmeta' || name === 'vbmeta.img') {
+    return true;
+  }
+  if (name.endsWith('.img') || name.endsWith('.gz') || name.endsWith('.so') || name.endsWith('.bin') || name.endsWith('.dtb')) {
     return true;
   }
   return false;
@@ -64,6 +66,7 @@ export default function App() {
 
   // 4. Multi-view navigation state ('dashboard' or 'editor' or 'plugins' or 'apktool' or 'magiskboot')
   const [activeView, setActiveView] = useState<'dashboard' | 'editor' | 'plugins' | 'apktool' | 'magiskboot'>('dashboard');
+  const [isExtractingBoot, setIsExtractingBoot] = useState(false);
 
   // 4b. Phase 3 Plugins architecture state
   const [plugins, setPlugins] = useState<ToolPlugin[]>(() => getInitialPlugins());
@@ -1137,6 +1140,7 @@ export default function App() {
                 onSelectTab={handleSelectTab}
                 onCloseTab={handleCloseTab}
                 onUpdateFileContent={handleUpdateFileContent}
+                isExtractingBoot={isExtractingBoot}
               />
             )}
             {activeView === 'plugins' && (
@@ -1193,6 +1197,8 @@ export default function App() {
                 }}
                 onSetActiveView={setActiveView}
                 addTerminalLine={addTerminalLine}
+                isExtractingBoot={isExtractingBoot}
+                setIsExtractingBoot={setIsExtractingBoot}
               />
             )}
           </div>
