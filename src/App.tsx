@@ -28,6 +28,7 @@ import { InputModal, ConfirmModal } from './components/CustomModals';
 import { PluginManagerPanel } from './components/PluginManagerPanel';
 import { getInitialPlugins } from './pluginsData';
 import { ApkToolStudio } from './components/ApkToolStudio';
+import { MagiskBootStudio } from './components/MagiskBootStudio';
 
 // Helper to construct console timestamp strings
 const getTimestamp = () => {
@@ -51,8 +52,8 @@ export default function App() {
   const [openTabs, setOpenTabs] = useState<string[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
 
-  // 4. Multi-view navigation state ('dashboard' or 'editor' or 'plugins' or 'apktool')
-  const [activeView, setActiveView] = useState<'dashboard' | 'editor' | 'plugins' | 'apktool'>('dashboard');
+  // 4. Multi-view navigation state ('dashboard' or 'editor' or 'plugins' or 'apktool' or 'magiskboot')
+  const [activeView, setActiveView] = useState<'dashboard' | 'editor' | 'plugins' | 'apktool' | 'magiskboot'>('dashboard');
 
   // 4b. Phase 3 Plugins architecture state
   const [plugins, setPlugins] = useState<ToolPlugin[]>(() => getInitialPlugins());
@@ -1031,6 +1032,18 @@ export default function App() {
             <Hammer className="h-3.5 w-3.5" />
             APKTool Studio
           </button>
+
+          <button
+            onClick={() => setActiveView('magiskboot')}
+            className={`flex items-center gap-2 rounded px-3 py-1.5 text-xs font-semibold tracking-wide transition-all duration-150 cursor-pointer ${
+              activeView === 'magiskboot'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+            }`}
+          >
+            <Cpu className="h-3.5 w-3.5" />
+            MagiskBoot Studio
+          </button>
         </div>
 
         {/* Utility statistics/links */}
@@ -1107,6 +1120,29 @@ export default function App() {
             )}
             {activeView === 'apktool' && (
               <ApkToolStudio
+                tree={tree}
+                isElectron={isElectron}
+                electronAPI={(window as any).electronAPI}
+                onRefreshWorkspace={syncPhysicalTree}
+                onSelectNodeInExplorer={(nodeId) => {
+                  setSelectedNodeId(nodeId);
+                  const parts = nodeId.split('/');
+                  setExpandedNodeIds(prev => {
+                    const next = new Set(prev);
+                    let curr = '';
+                    for (const p of parts) {
+                      curr = curr ? `${curr}/${p}` : p;
+                      next.add(curr);
+                    }
+                    return next;
+                  });
+                }}
+                onSetActiveView={setActiveView}
+                addTerminalLine={addTerminalLine}
+              />
+            )}
+            {activeView === 'magiskboot' && (
+              <MagiskBootStudio
                 tree={tree}
                 isElectron={isElectron}
                 electronAPI={(window as any).electronAPI}

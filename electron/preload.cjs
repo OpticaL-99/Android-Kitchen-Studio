@@ -26,5 +26,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const handler = (_, chunk) => callback(chunk);
     ipcRenderer.on('apktool-log', handler);
     return () => ipcRenderer.removeListener('apktool-log', handler);
+  },
+  verifyMagiskbootStatus: () => ipcRenderer.invoke('verify-magiskboot-status'),
+  importBootImage: () => ipcRenderer.invoke('import-boot-image'),
+  executeMagiskbootUnpack: (bootImgPath) => ipcRenderer.invoke('execute-magiskboot-unpack', { bootImgPath }),
+  executeMagiskbootRepack: (unpackedFolderId) => ipcRenderer.invoke('execute-magiskboot-repack', { unpackedFolderId }),
+  onMagiskbootLog: (callback) => {
+    const handler = (_, chunk) => callback(chunk);
+    ipcRenderer.on('magiskboot-log', handler);
+    return () => ipcRenderer.removeListener('magiskboot-log', handler);
   }
 });

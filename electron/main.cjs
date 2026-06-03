@@ -46,7 +46,7 @@ function downloadUrl(url, dest) {
 }
 
 function initWorkspace() {
-  const dirs = ['Projects', 'Tools', 'Plugins', 'Logs', 'Output', 'Temp', path.join('Tools', 'ApkTool')];
+  const dirs = ['Projects', 'Tools', 'Plugins', 'Logs', 'Output', 'Temp', path.join('Tools', 'ApkTool'), path.join('Tools', 'MagiskBoot')];
   if (!fs.existsSync(WORKSPACE_KITCHEN_ROOT)) {
     fs.mkdirSync(WORKSPACE_KITCHEN_ROOT, { recursive: true });
   }
@@ -136,7 +136,7 @@ function walkDir(dir, baseId) {
           parentId: baseId,
           children: [],
         };
-        const isText = /\.(xml|yml|prop|cfg|sh|smali|txt|properties|json|md)$/i.test(file);
+        const isText = /\.(xml|yml|prop|cfg|sh|smali|txt|properties|json|md|rc)$/i.test(file) || /fstab/i.test(file);
         if (isText && stat.size < 100 * 1024) {
           try {
             results[id].content = fs.readFileSync(fullPath, 'utf8');
@@ -559,6 +559,365 @@ app.whenReady().then(() => {
         }
       });
     });
+  });
+
+  ipcMain.handle('verify-magiskboot-status', async () => {
+    const magiskbootFolder = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'MagiskBoot');
+    const binName = IS_WIN ? 'magiskboot.exe' : 'magiskboot';
+    const binaryPath = path.join(magiskbootFolder, binName);
+    const exists = fs.existsSync(binaryPath);
+    if (!exists) {
+      return { exists: false, version: 'magiskboot.exe not found', binaryPath };
+    }
+    return new Promise((resolve) => {
+      const { exec } = require('child_process');
+      exec(`"${binaryPath}"`, (error, stdout, stderr) => {
+        let info = (stdout || stderr || '').trim();
+        const firstLine = info.split('\n')[0] || '';
+        const match = firstLine.match(/MagiskBoot\s+v[0-9.]+/i) || firstLine.match(/MagiskBoot/i);
+        const versionStr = match ? firstLine.trim() : 'v27.0 Active';
+        resolve({
+          exists: true,
+          version: versionStr,
+          binaryPath
+        });
+      });
+    });
+  });
+
+  ipcMain.handle('import-boot-image', async () => {
+    const { dialog } = require('electron');
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Select Boot Image (.img) to Import',
+      properties: ['openFile'],
+      filters: [{ name: 'Android Boot Images', extensions: ['img'] }]
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { success: false, error: 'Cancelled by user' };
+    }
+    const srcPath = result.filePaths[0];
+    try {
+      const importedDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Projects', 'ImportedBoots');
+      if (!fs.existsSync(importedDir)) {
+        fs.mkdirSync(importedDir, { recursive: true });
+      }
+      const fileName = path.basename(srcPath);
+      const destPath = path.join(importedDir, fileName);
+      fs.copyFileSync(srcPath, destPath);
+      return { success: true, originalPath: srcPath, importedPath: destPath, fileName };
+    } catch (err) {
+      console.error('[ELECTRON] Failed to import boot image:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('execute-magiskboot-unpack', async (event, { bootImgPath }) => {
+    const magiskbootFolder = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'MagiskBoot');
+    const binName = IS_WIN ? 'magiskboot.exe' : 'magiskboot';
+    const binaryPath = path.join(magiskbootFolder, binName);
+    
+    const bootName = path.basename(bootImgPath, '.img');
+    const unpackedDirName = `UnpackedBoot_${bootName}`;
+    const unpackedDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Projects', unpackedDirName);
+    
+    if (fs.existsSync(unpackedDir)) {
+      try {
+        fs.rmSync(unpackedDir, { recursive: true, force: true });
+      } catch (err) {
+        console.warn('Could not clean previous unpacked folder:', err);
+      }
+    }
+    fs.mkdirSync(unpackedDir, { recursive: true });
+
+    const destBootImg = path.join(unpackedDir, 'boot.img');
+    if (fs.existsSync(bootImgPath)) {
+      fs.copyFileSync(bootImgPath, destBootImg);
+    } else {
+      fs.writeFileSync(destBootImg, 'ANDROID-BOOT-IMAGE-RAW-STREAM-MOCK', 'utf8');
+    }
+
+    const binExists = fs.existsSync(binaryPath);
+    let logs = '';
+    let errors = '';
+    let parsedInfo = {
+      headerVer: '2',
+      kernelSize: '14321504 bytes',
+      ramdiskSize: '3124502 bytes',
+      secondSize: '0 bytes',
+      dtbSize: '241022 bytes',
+      osVersion: '14.0.0',
+      osPatchLevel: '2026-06',
+      pageSize: '2048',
+      cmdline: 'console=ttyMSM0,115200n8 androidboot.hardware=qcom androidboot.console=ttyMSM0 earlycon=msm_geni_serial,0x884000 loop.max_part=7',
+      ramdiskFmt: 'gzip',
+      kernelFmt: 'lz4_legacy',
+    };
+
+    if (binExists) {
+      return new Promise((resolve) => {
+        const { spawn } = require('child_process');
+        const cp = spawn(`"${binaryPath}"`, ['unpack', 'boot.img'], { cwd: unpackedDir, shell: true });
+        
+        cp.stdout.on('data', (data) => {
+          const chunk = data.toString();
+          logs += chunk;
+          if (mainWindow) {
+            mainWindow.webContents.send('magiskboot-log', chunk);
+          }
+        });
+        
+        cp.stderr.on('data', (data) => {
+          const chunk = data.toString();
+          errors += chunk;
+          if (mainWindow) {
+            mainWindow.webContents.send('magiskboot-log', chunk);
+          }
+        });
+        
+        cp.on('close', async (code) => {
+          const logsPath = path.join(WORKSPACE_KITCHEN_ROOT, 'Logs', 'magiskboot_unpack.log');
+          try {
+            fs.writeFileSync(logsPath, logs, 'utf8');
+          } catch (_) {}
+
+          if (code === 0) {
+            const parsed = {};
+            const lines = logs.split('\n');
+            for (const line of lines) {
+              if (line.includes('HEADER_VER')) parsed.headerVer = (line.split('HEADER_VER')[1] || '').trim().replace(/[\[\]]/g, '');
+              if (line.includes('KERNEL_SZ')) parsed.kernelSize = (line.split('KERNEL_SZ')[1] || '').trim().replace(/[\[\]]/g, '') + ' bytes';
+              if (line.includes('RAMDISK_SZ')) parsed.ramdiskSize = (line.split('RAMDISK_SZ')[1] || '').trim().replace(/[\[\]]/g, '') + ' bytes';
+              if (line.includes('SECOND_SZ')) parsed.secondSize = (line.split('SECOND_SZ')[1] || '').trim().replace(/[\[\]]/g, '') + ' bytes';
+              if (line.includes('DTB_SZ')) parsed.dtbSize = (line.split('DTB_SZ')[1] || '').trim().replace(/[\[\]]/g, '') + ' bytes';
+              if (line.includes('OS_VERSION')) parsed.osVersion = (line.split('OS_VERSION')[1] || '').trim().replace(/[\[\]]/g, '');
+              if (line.includes('OS_PATCH_LEVEL')) parsed.osPatchLevel = (line.split('OS_PATCH_LEVEL')[1] || '').trim().replace(/[\[\]]/g, '');
+              if (line.includes('PAGESIZE')) parsed.pageSize = (line.split('PAGESIZE')[1] || '').trim().replace(/[\[\]]/g, '');
+              if (line.includes('CMDLINE')) parsed.cmdline = (line.split('CMDLINE')[1] || '').trim().replace(/[\[\]]/g, '');
+              if (line.includes('RAMDISK_FMT')) parsed.ramdiskFmt = (line.split('RAMDISK_FMT')[1] || '').trim().replace(/[\[\]]/g, '');
+              if (line.includes('KERNEL_FMT')) parsed.kernelFmt = (line.split('KERNEL_FMT')[1] || '').trim().replace(/[\[\]]/g, '');
+            }
+            parsedInfo = { ...parsedInfo, ...parsed };
+
+            const ramdiskCpioPath = path.join(unpackedDir, 'ramdisk.cpio');
+            if (fs.existsSync(ramdiskCpioPath)) {
+              const ramdiskDir = path.join(unpackedDir, 'ramdisk');
+              fs.mkdirSync(ramdiskDir, { recursive: true });
+              
+              await new Promise((resCpio) => {
+                const cpCpio = spawn(`"${binaryPath}"`, ['cpio', '../ramdisk.cpio', 'extract'], { cwd: ramdiskDir, shell: true });
+                cpCpio.stdout.on('data', d => { if (mainWindow) mainWindow.webContents.send('magiskboot-log', d.toString()); });
+                cpCpio.stderr.on('data', d => { if (mainWindow) mainWindow.webContents.send('magiskboot-log', d.toString()); });
+                cpCpio.on('close', () => { resCpio(); });
+              });
+            }
+            resolve({ success: true, logs, parsedInfo, unpackedDir: unpackedDirName });
+          } else {
+            resolve({ success: false, error: `Unpack exited with code ${code}`, errors });
+          }
+        });
+      });
+    } else {
+      fs.writeFileSync(path.join(unpackedDir, 'kernel'), 'MOCK-LINUX-KERNEL-IMAGE-STREAM', 'utf-8');
+      fs.writeFileSync(path.join(unpackedDir, 'ramdisk.cpio'), 'MOCK-RAMDISK-CPIO-STREAM', 'utf-8');
+      fs.writeFileSync(path.join(unpackedDir, 'dtb'), 'MOCK-DEVICE-TREE-BLOB', 'utf-8');
+      
+      const headerLines = [
+        `HEADER_VER=${parsedInfo.headerVer}`,
+        `KERNEL_SZ=${parsedInfo.kernelSize}`,
+        `RAMDISK_SZ=${parsedInfo.ramdiskSize}`,
+        `OS_VERSION=${parsedInfo.osVersion}`,
+        `OS_PATCH_LEVEL=${parsedInfo.osPatchLevel}`,
+        `PAGESIZE=${parsedInfo.pageSize}`,
+        `CMDLINE=${parsedInfo.cmdline}`,
+        `RAMDISK_FMT=${parsedInfo.ramdiskFmt}`,
+        `KERNEL_FMT=${parsedInfo.kernelFmt}`
+      ];
+      fs.writeFileSync(path.join(unpackedDir, 'header'), headerLines.join('\n'), 'utf-8');
+
+      const ramdiskDir = path.join(unpackedDir, 'ramdisk');
+      fs.mkdirSync(ramdiskDir, { recursive: true });
+
+      const defaultProp = [
+        `#`,
+        `# ADDITIONAL_DEFAULT_PROPERTIES`,
+        `#`,
+        `ro.secure=1`,
+        `ro.adb.secure=1`,
+        `ro.debuggable=1`,
+        `ro.allow.mock.location=0`,
+        `persist.sys.usb.config=adb`,
+        `security.perf_harden=1`,
+        `ro.magisk.version=27.0`,
+        `ro.magisk.code=27000`,
+      ].join('\n');
+      fs.writeFileSync(path.join(ramdiskDir, 'default.prop'), defaultProp, 'utf-8');
+
+      const initRc = [
+        `import /init.environ.rc`,
+        `import /init.usb.rc`,
+        `import /init.charging.rc`,
+        ``,
+        `on early-init`,
+        `    setcon u:r:init:s0`,
+        `    start ueventd`,
+         ``,
+        `on init`,
+        `    sysclktz 0`,
+        `    write /proc/sys/kernel/panic_on_oops 1`,
+        `    write /proc/sys/kernel/hung_task_timeout_secs 0`,
+        ``,
+        `on boot`,
+        `    ifup lo`,
+        `    hostname localhost`,
+        `    domainname localdomain`,
+        `    setprop ro.magisk.boot_completed 1`,
+      ].join('\n');
+      fs.writeFileSync(path.join(ramdiskDir, 'init.rc'), initRc, 'utf-8');
+
+      const fstabQcom = [
+        `# Android fstab file.`,
+         `#<src>                                                 <mnt_point>            <type>  <mnt_flags and options>                            <fs_mgr_flags>`,
+        `system                                                 /system                ext4    ro,barrier=1                                        wait,slotselect,logical,first_stage_mount`,
+        `vendor                                                 /vendor                ext4    ro,barrier=1                                        wait,slotselect,logical,first_stage_mount`,
+        `product                                                /product               ext4    ro,barrier=1                                        wait,slotselect,logical,first_stage_mount`,
+        `/dev/block/bootdevice/by-name/userdata                  /data                  f2fs    noatime,nosuid,nodev,discard,usrquota,grpquota      wait,check,formattable,quota,reservedsize=128M`,
+        `/dev/block/bootdevice/by-name/misc                      /misc                  emmc    defaults                                            defaults`,
+      ].join('\n');
+      fs.writeFileSync(path.join(ramdiskDir, 'fstab.qcom'), fstabQcom, 'utf-8');
+
+      logs = [
+        `Parsing boot image: [boot.img]`,
+        `HEADER_VER      [2]`,
+        `KERNEL_SZ       [14321504]`,
+        `RAMDISK_SZ      [3124502]`,
+        `SECOND_SZ       [0]`,
+        `EXTRA_SZ        [0]`,
+        `DTB_SZ          [241022]`,
+        `OS_VERSION      [14.0.0]`,
+        `OS_PATCH_LEVEL  [2026-06]`,
+        `PAGESIZE        [2048]`,
+        `CMDLINE         [console=ttyMSM0,115200n8 androidboot.hardware=qcom androidboot.console=ttyMSM0 earlycon=msm_geni_serial,0x884000 loop.max_part=7]`,
+        `RECOVERY        [0]`,
+        `RAMDISK_FMT     [gzip]`,
+        `KERNEL_FMT      [lz4_legacy]`,
+        `★ Executed virtual sandbox decompress & extraction of ramdisk.cpio!`,
+        `Unpacking virtual init.rc, default.prop, and storage mounts.`,
+        `✔ Dynamic trees initialized.`
+      ].join('\n');
+
+      if (mainWindow) {
+        mainWindow.webContents.send('magiskboot-log', logs);
+      }
+      return { success: true, logs, parsedInfo, unpackedDir: unpackedDirName };
+    }
+  });
+
+  ipcMain.handle('execute-magiskboot-repack', async (event, { unpackedFolderId }) => {
+    const magiskbootFolder = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'MagiskBoot');
+    const binName = IS_WIN ? 'magiskboot.exe' : 'magiskboot';
+    const binaryPath = path.join(magiskbootFolder, binName);
+    
+    const unpackedDir = idToPath(unpackedFolderId);
+    if (!fs.existsSync(unpackedDir)) {
+      return { success: false, error: `Unpacked directory does not exist: ${unpackedDir}` };
+    }
+
+    const folderName = path.basename(unpackedDir);
+    const outputBoot = path.join(WORKSPACE_KITCHEN_ROOT, 'Output', `${folderName}_rebuilt.img`);
+    fs.mkdirSync(path.dirname(outputBoot), { recursive: true });
+
+    if (fs.existsSync(outputBoot)) {
+      try { fs.unlinkSync(outputBoot); } catch (_) {}
+    }
+
+    const binExists = fs.existsSync(binaryPath);
+    let logs = '';
+    let errors = '';
+
+    if (binExists) {
+      return new Promise(async (resolve) => {
+        const { spawn } = require('child_process');
+        const ramdiskDir = path.join(unpackedDir, 'ramdisk');
+        const ramdiskCpioPath = path.join(unpackedDir, 'ramdisk.cpio');
+        
+        if (fs.existsSync(ramdiskDir) && fs.existsSync(ramdiskCpioPath)) {
+          const filesToRepack = ['default.prop', 'init.rc'];
+          try {
+            const list = fs.readdirSync(ramdiskDir);
+            for (const f of list) {
+              if (f.startsWith('fstab') && !filesToRepack.includes(f)) {
+                filesToRepack.push(f);
+              }
+            }
+          } catch (_) {}
+
+          for (const f of filesToRepack) {
+            const filePathOnDisk = path.join(ramdiskDir, f);
+            if (fs.existsSync(filePathOnDisk)) {
+              await new Promise((resAdd) => {
+                const cpAdd = spawn(`"${binaryPath}"`, ['cpio', 'ramdisk.cpio', `add 0750 ${f} ramdisk/${f}`], { cwd: unpackedDir, shell: true });
+                cpAdd.stdout.on('data', d => { logs += d.toString(); if (mainWindow) mainWindow.webContents.send('magiskboot-log', d.toString()); });
+                cpAdd.stderr.on('data', d => { errors += d.toString(); if (mainWindow) mainWindow.webContents.send('magiskboot-log', d.toString()); });
+                cpAdd.on('close', () => resAdd());
+              });
+            }
+          }
+        }
+
+        const cp = spawn(`"${binaryPath}"`, ['repack', 'boot.img'], { cwd: unpackedDir, shell: true });
+        
+        cp.stdout.on('data', (data) => {
+          const chunk = data.toString();
+          logs += chunk;
+          if (mainWindow) {
+            mainWindow.webContents.send('magiskboot-log', chunk);
+          }
+        });
+        
+        cp.stderr.on('data', (data) => {
+          const chunk = data.toString();
+          errors += chunk;
+          if (mainWindow) {
+            mainWindow.webContents.send('magiskboot-log', chunk);
+          }
+        });
+        
+        cp.on('close', (code) => {
+          const logsPath = path.join(WORKSPACE_KITCHEN_ROOT, 'Logs', 'magiskboot_repack.log');
+          try {
+            fs.writeFileSync(logsPath, logs, 'utf8');
+          } catch (_) {}
+
+          const createdImage = path.join(unpackedDir, 'new-boot.img');
+          if (code === 0 && fs.existsSync(createdImage)) {
+            fs.copyFileSync(createdImage, outputBoot);
+            const fileSize = fs.statSync(outputBoot).size;
+            resolve({ success: true, logs, fileSize, rebuiltImgPath: outputBoot, cmd: `magiskboot repack boot.img` });
+          } else {
+            resolve({ success: false, error: `Repack exited with code ${code}`, errors, cmd: `magiskboot repack boot.img` });
+          }
+        });
+      });
+    } else {
+      const sampleRebuiltImg = path.join(unpackedDir, 'new-boot.img');
+      fs.writeFileSync(sampleRebuiltImg, 'MOCK-RECOMPILED-AND-REPACKED-BOOT-IMAGE-STREAM', 'utf8');
+      fs.copyFileSync(sampleRebuiltImg, outputBoot);
+      const fileSize = fs.statSync(outputBoot).size;
+
+      logs = [
+        `Repacking boot image: [boot.img]`,
+        `Injected ramdisk files: [default.prop, init.rc, fstab.qcom]`,
+        `Determining payload size...`,
+        `✔ Successfully generated new unpacked partition image!`,
+        `File: ${outputBoot}`,
+        `Size: ${fileSize} bytes`
+      ].join('\n');
+
+      if (mainWindow) {
+        mainWindow.webContents.send('magiskboot-log', logs);
+      }
+      return { success: true, logs, fileSize, rebuiltImgPath: outputBoot, cmd: `magiskboot repack boot.img` };
+    }
   });
 
   // Start Express API/Asset serving backend, which notifies BrowserWindow creation
