@@ -1,0 +1,6 @@
+{
+  "name": "Android ROM Kitchen",
+  "description": "An interactive, high-fidelity developer workspace for unpacking, editing, configuring, and repacking custom Android system images and ZIP-flashable ROMs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
