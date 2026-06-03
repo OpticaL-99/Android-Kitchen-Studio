@@ -56,8 +56,11 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const determineEditorLanguage = (fileName: string): string => {
     const name = fileName.toLowerCase();
     if (name.endsWith('.json')) return 'json';
+    if (name.endsWith('.xml')) return 'xml';
+    if (name.endsWith('.yml') || name.endsWith('.yaml')) return 'yaml';
     if (name.endsWith('.sh') || name.startsWith('update-binary') || name === 'boot-deploy.sh') return 'shell';
-    if (name.endsWith('.prop') || name.endsWith('.cfg') || name === 'build.prop') return 'ini';
+    if (name.endsWith('.prop') || name.endsWith('.cfg') || name.endsWith('.properties') || name === 'build.prop') return 'ini';
+    if (name.endsWith('.smali')) return 'plaintext';
     return 'plaintext';
   };
 

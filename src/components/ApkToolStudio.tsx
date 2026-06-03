@@ -104,6 +104,8 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
 
   // 2. APK ACTIONS CONTROL STATES
   const [selectedApkPath, setSelectedApkPath] = useState<string>('');
+  const [selectedImportedApk, setSelectedImportedApk] = useState<string>('');
+  const [selectedDecodedFolder, setSelectedDecodedFolder] = useState<string>('');
   const [customFileSelected, setCustomFileSelected] = useState<boolean>(false);
   const [decompileStatus, setDecompileStatus] = useState<'idle' | 'running' | 'success' | 'failed'>('idle');
   const [repackStatus, setRepackStatus] = useState<'idle' | 'running' | 'success' | 'failed'>('idle');
@@ -131,6 +133,37 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
     }
   }, [isElectron, electronAPI]);
 
+  // Dynamic tree scanners for local imports & compiled workspaces
+  const importedApks = Object.keys(tree)
+    .filter(key => key.startsWith('root/Projects/ImportedApks/') && key.endsWith('.apk'))
+    .map(key => ({
+      id: key,
+      name: tree[key].name,
+    }));
+
+  const decodedFolders = Object.keys(tree)
+    .filter(key => key.startsWith('root/Projects/Decoded') && tree[key].type === 'folder')
+    .map(key => ({
+      id: key,
+      name: tree[key].name,
+    }));
+
+  const getPhysicalPath = (id: string): string => {
+    const rel = id.replace(/^root\//, '');
+    return 'C:\\AndroidKitchen\\' + rel.replace(/\//g, '\\');
+  };
+
+  // Sync state values on initial compile discovery
+  useEffect(() => {
+    if (importedApks.length > 0 && !selectedImportedApk) {
+      setSelectedImportedApk(importedApks[0].id);
+      setSelectedApkPath(getPhysicalPath(importedApks[0].id));
+    }
+    if (decodedFolders.length > 0 && !selectedDecodedFolder) {
+      setSelectedDecodedFolder(decodedFolders[0].id);
+    }
+  }, [tree]);
+
   // 3. RUN PROGRAMMATIC DIAGNOSTICS ON MOUNT
   const runDiagnostics = async () => {
     setJavaDiagnostic(prev => ({ ...prev, loading: true }));
@@ -138,7 +171,7 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
     setWorkspaceDiagnostic(prev => ({ ...prev, loading: true }));
 
     if (isElectron && electronAPI) {
-      // Direct Native checks
+      // Direct Native checked
       try {
         const javaRes = await electronAPI.verifyJavaStatus();
         setJavaDiagnostic({
@@ -156,6 +189,23 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
         });
       }
 
+      try {
+        const apktoolRes = await electronAPI.verifyApktoolStatus();
+        setApktoolDiagnostic({
+          exists: apktoolRes.exists,
+          jarPath: apktoolRes.jarPath || 'C:\\AndroidKitchen\\Tools\\ApkTool\\apktool.jar',
+          version: apktoolRes.exists ? `Version ${apktoolRes.version} Active` : 'apktool.jar not found',
+          loading: false,
+        });
+      } catch (err: any) {
+        setApktoolDiagnostic({
+          exists: false,
+          jarPath: 'C:\\AndroidKitchen\\Tools\\ApkTool\\apktool.jar',
+          version: `Error checking APKTool: ${err.message}`,
+          loading: false,
+        });
+      }
+
       // Check workspace folders existence based on Tree state or manually querying IPC
       const hasProjects = !!tree['root/Projects'];
       const hasTools = !!tree['root/Tools'];
@@ -163,7 +213,6 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
       const hasOutput = !!tree['root/Output'];
       const hasTemp = !!tree['root/Temp'];
       const hasApktoolDir = !!tree['root/Tools/ApkTool'];
-      const jarNode = !!tree['root/Tools/ApkTool/apktool.jar'];
 
       setWorkspaceDiagnostic({
         projectsExists: hasProjects,
@@ -173,13 +222,6 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
         tempExists: hasTemp,
         apktoolSubdirExists: hasApktoolDir,
         integrityVerified: hasProjects && hasTools && hasLogs && hasOutput && hasTemp && hasApktoolDir,
-        loading: false,
-      });
-
-      setApktoolDiagnostic({
-        exists: jarNode,
-        jarPath: 'C:\\AndroidKitchen\\Tools\\ApkTool\\apktool.jar',
-        version: jarNode ? 'v2.9.3 Enabled' : 'ApkTool jar binaries are currently offline',
         loading: false,
       });
 
@@ -281,9 +323,43 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
         addTerminalLine(`Failed to choose local volume APK: ${err.message}`, 'error');
       }
     } else {
-      // In web browser, show explanatory message
       addTerminalLine(`To select custom.apk from local volume disk, launch in real Electron desktop. Standard browsers can import APKs by dragging and dropping them directly onto the file explorer!`, 'warn');
       alert(`Standard iframe sandboxes restrict access to arbitrary files. To import custom.apks in this web session, drag and drop the APK file directly onto the File Explorer panel in the left sidebar!`);
+    }
+  };
+
+  // 5B. IMPORT APK FILE METHOD
+  const handleImportApk = async () => {
+    if (isElectron && electronAPI) {
+      setLogs(prev => [...prev, '[SYSTEM] Triggering select-file explorer to import APK...']);
+      try {
+        const res = await electronAPI.importApk();
+        if (res && res.success) {
+          setLogs(prev => [
+            ...prev,
+            `✔ SUCCESS: APK file is successfully imported into local room kitchen workspace!`,
+            `Source Path: ${res.originalPath}`,
+            `Imported Path: ${res.importedPath}`
+          ]);
+          addTerminalLine(`Successfully copied and imported ${res.fileName} to local Projects/ImportedApks`, 'success');
+          onRefreshWorkspace();
+          // Select and populate the path
+          setSelectedApkPath(res.importedPath);
+          setSelectedImportedApk(`root/Projects/ImportedApks/${res.fileName}`);
+        } else if (res && res.error) {
+          if (res.error !== 'Cancelled by user') {
+            setLogs(prev => [...prev, `❌ FAIL: ${res.error}`]);
+            addTerminalLine(`APK import failed: ${res.error}`, 'error');
+          } else {
+            setLogs(prev => [...prev, '[SYSTEM] Import cancelled by user']);
+          }
+        }
+      } catch (err: any) {
+        setLogs(prev => [...prev, `❌ ERROR: ${err.message}`]);
+        addTerminalLine(`Failed to call importApk IPC: ${err.message}`, 'error');
+      }
+    } else {
+      alert('Local volume APK file import is supported in Native Electron Desktop only.');
     }
   };
 
@@ -294,7 +370,14 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
       setSelectedApkPath('C:\\AndroidKitchen\\Temp\\sample.apk');
     }
 
-    setLogs(['===================================================', '🛠 TRIGGERING APPLICATION DE-COMPILATION ENGINE', '===================================================']);
+    const name = selectedApkPath ? selectedApkPath.substring(selectedApkPath.lastIndexOf('\\') + 1) : 'target.apk';
+
+    setLogs([
+      '===================================================',
+      '🛠 TRIGGERING APPLICATION DE-COMPILATION ENGINE',
+      `Target File: ${name}`,
+      '==================================================='
+    ]);
     setDecompileStatus('running');
 
     if (isElectron && electronAPI) {
@@ -302,9 +385,19 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
         const res = await electronAPI.executeApkDecode(selectedApkPath);
         if (res && res.success) {
           setDecompileStatus('success');
-          setLogs(prev => [...prev, '✔ COMPLETED DECODE.', 'Crawl recursive files...', 'Updating trees...']);
-          addTerminalLine('✔ APK decompiled successfully! Virtual and raw files trees up-to-date.', 'success');
+          setLogs(prev => [
+            ...prev,
+            '✔ COMPLETED DECODE.',
+            `Output folder created: ${res.decodedDir}`,
+            'Crawling recursive files...',
+            'Updating trees...'
+          ]);
+          addTerminalLine(`✔ APK decoded successfully to ${res.decodedDir}!`, 'success');
           onRefreshWorkspace();
+          
+          // Switch decompile workspace context to the new folder
+          const apkName = name.replace(/\.apk$/i, '');
+          setSelectedDecodedFolder(`root/Projects/Decoded${apkName}`);
         } else {
           setDecompileStatus('failed');
           setLogs(prev => [...prev, `❌ FAILED: ${res?.error || 'Unknown decompile error'}`]);
@@ -321,14 +414,8 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
     } else {
       // Web Server fallback
       try {
-        let fetchUrl = '/api/apktool/decompile'; // For sample default
+        let fetchUrl = '/api/apktool/decompile';
         let bodyInfo = {};
-
-        // If user imported a browser file, it decompiles to its name. Let's send rebuild instructions or custom call
-        if (customFileSelected) {
-          // Decompile custom imported
-          addTerminalLine('Launching sandbox decompiler for imported APK...', 'warn');
-        }
 
         const res = await fetch(fetchUrl, {
           method: 'POST',
@@ -361,29 +448,44 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
 
   // 7. ACTION: REBUILD/REPACK APK
   const handleRepack = async () => {
-    setLogs(['===================================================', '🔨 TRIGGERING APPLICATION COMPILATION (REPACK) ENGINE', '===================================================']);
+    if (!selectedDecodedFolder) {
+      addTerminalLine('Please select a decompiled workspace folder first.', 'warn');
+      return;
+    }
+    const folderName = tree[selectedDecodedFolder]?.name || 'apk';
+    setLogs([
+      '===================================================',
+      '🔨 TRIGGERING APPLICATION COMPILATION (REPACK) ENGINE',
+      `Workspace target: ${folderName}`,
+      '==================================================='
+    ]);
     setRepackStatus('running');
 
     if (isElectron && electronAPI) {
       try {
-        const res = await electronAPI.executeApkRebuild();
+        const res = await electronAPI.executeApkRebuild(selectedDecodedFolder);
         if (res && res.success) {
           setRepackStatus('success');
           const sizeKb = (res.fileSize / 1024).toFixed(2);
-          setLogs(prev => [...prev, `✔ SUCCESSFULLY COMPILED APK!`, `Output location: C:\\AndroidKitchen\\Output\\rebuilt.apk`, `Completed file size: ${sizeKb} KB`]);
+          setLogs(prev => [
+            ...prev,
+            `✔ SUCCESSFULLY COMPILED APK!`,
+            `Output path: ${res.outputApkPath}`,
+            `Completed file size: ${sizeKb} KB`
+          ]);
           
           setBuildDiagnostic({
             lastBuildTime: new Date().toLocaleTimeString(),
             lastBuildSize: res.fileSize,
             lastBuildStatus: 'success',
-            lastBuildPath: 'C:\\AndroidKitchen\\Output\\rebuilt.apk',
+            lastBuildPath: res.outputApkPath,
           });
 
-          addTerminalLine(`✔ APK repacked successfully into Output/rebuilt.apk (${sizeKb} KB)`, 'success');
+          addTerminalLine(`✔ APK repacked successfully into Output directory! (${sizeKb} KB)`, 'success');
           onRefreshWorkspace();
         } else {
           setRepackStatus('failed');
-          setLogs(prev => [...prev, `❌ COMPILATION FALLED: ${res?.error || 'Unknown repack error'}`]);
+          setLogs(prev => [...prev, `❌ COMPILATION FAILED: ${res?.error || 'Unknown repack error'}`]);
           if (res?.errors) {
             setLogs(prev => [...prev, res.errors]);
           }
@@ -449,27 +551,25 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
 
   // Quick navigation helpers to open core decompiled files inside Editor
   const openDecompileFile = (pathKey: string) => {
-    const fullKey = `root/Projects/decompiled_apk/${pathKey}`;
+    if (!selectedDecodedFolder) {
+      addTerminalLine('Please select a decompiled workspace folder first.', 'warn');
+      return;
+    }
+    const fullKey = `${selectedDecodedFolder}/${pathKey}`;
     if (tree[fullKey]) {
       onSelectNodeInExplorer(fullKey);
       onSetActiveView('editor');
       addTerminalLine(`Launching workspace representation for ${pathKey} in Monaco Editor.`, 'success');
     } else {
       // Fallback workspace browse
-      const alternativeKey = `root/workspace/decompiled/minimal/${pathKey}`;
-      if (tree[alternativeKey]) {
-        onSelectNodeInExplorer(alternativeKey);
-        onSetActiveView('editor');
-      } else {
-        addTerminalLine(`Warning: Could not open "${pathKey}". Active files have either not been decompiled or are still writing to disk. Check your folders in left explorer sidebar first!`, 'warn');
-      }
+      addTerminalLine(`Warning: Could not open "${pathKey}". File "${pathKey}" does not exist in "${tree[selectedDecodedFolder]?.name}". Check left explorer sidebar!`, 'warn');
     }
   };
 
   // Utility checking if files exist
-  const hasDecompiledFiles = !!tree['root/Projects/decompiled_apk'] || !!tree['root/workspace/decompiled/minimal'];
-  const hasDecompiledManifest = !!tree['root/Projects/decompiled_apk/AndroidManifest.xml'] || !!tree['root/workspace/decompiled/minimal/AndroidManifest.xml'];
-  const hasSmaliDir = !!tree['root/Projects/decompiled_apk/smali'] || !!tree['root/workspace/decompiled/minimal/smali'] || !!tree['root/Projects/decompiled_apk/smali_classes1'];
+  const hasDecompiledFiles = decodedFolders.length > 0;
+  const hasDecompiledManifest = selectedDecodedFolder && !!tree[`${selectedDecodedFolder}/AndroidManifest.xml`];
+  const hasSmaliDir = selectedDecodedFolder && (!!tree[`${selectedDecodedFolder}/smali`] || !!tree[`${selectedDecodedFolder}/smali_classes1`]);
 
   return (
     <div className="flex-1 overflow-y-auto bg-slate-900 p-6 space-y-6 text-slate-300 scrollbar-thin scrollbar-thumb-slate-800">
@@ -646,21 +746,54 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
             <FolderOpen className="h-5 w-5 text-amber-500" />
             <div>
               <h3 className="font-sans text-sm font-semibold text-slate-100">Step 1: Input APK Package Selection</h3>
-              <p className="text-[11px] text-slate-500">Provide or locate the target Android package byte stream to decompilation pipeline.</p>
+              <p className="text-[11px] text-slate-500">Import an APK into the ROM Kitchen volume or enter/browse custom files on your PC.</p>
             </div>
           </div>
-          <button 
-            onClick={runDiagnostics}
-            title="Scan Workspace Assets"
-            className="flex h-7 w-7 items-center justify-center rounded border border-slate-800 bg-slate-900 text-slate-400 hover:text-white hover:border-slate-700 transition-all cursor-pointer"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {isElectron && (
+              <button
+                onClick={handleImportApk}
+                className="rounded bg-indigo-600 hover:bg-indigo-500 hover:scale-[1.02] px-3 py-1 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-sm"
+              >
+                <Download className="h-3.5 w-3.5" /> Import APK to Projects/
+              </button>
+            )}
+            <button 
+              onClick={runDiagnostics}
+              title="Scan Workspace Assets"
+              className="flex h-7 w-7 items-center justify-center rounded border border-slate-800 bg-slate-900 text-slate-400 hover:text-white hover:border-slate-700 transition-all cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-center">
-          <div className="md:col-span-3">
-            <label className="text-[9px] uppercase tracking-wider font-mono text-slate-400 block mb-1">Local Absolute File Path</label>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+          <div className="md:col-span-2 space-y-1">
+            <label className="text-[9px] uppercase tracking-wider font-mono text-slate-400 block mb-1">Select Imported APK</label>
+            {importedApks.length > 0 ? (
+              <select
+                value={selectedImportedApk}
+                onChange={(e) => {
+                  setSelectedImportedApk(e.target.value);
+                  setSelectedApkPath(getPhysicalPath(e.target.value));
+                  setLogs(prev => [...prev, `[SYSTEM] Input APK changed to imported target: "${getPhysicalPath(e.target.value)}"`]);
+                }}
+                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-200 outline-none focus:border-amber-500 cursor-pointer"
+              >
+                {importedApks.map(apk => (
+                  <option key={apk.id} value={apk.id}>{apk.name}</option>
+                ))}
+              </select>
+            ) : (
+              <p className="text-xs text-slate-500 italic bg-slate-900/40 p-2 rounded border border-slate-900">
+                No APKs imported. Use 'Import APK' to load local packages!
+              </p>
+            )}
+          </div>
+
+          <div className="md:col-span-2 space-y-1">
+            <label className="text-[9px] uppercase tracking-wider font-mono text-slate-400 block mb-1">Or Paste Absolute File Path</label>
             <div className="flex gap-2">
               <input
                 type="text"
@@ -668,6 +801,7 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
                 value={selectedApkPath}
                 onChange={(e) => {
                   setSelectedApkPath(e.target.value);
+                  setSelectedImportedApk('');
                   setCustomFileSelected(true);
                 }}
                 className="flex-1 rounded border border-slate-800 bg-slate-900 px-3 py-2 font-mono text-xs text-slate-200 outline-none focus:border-amber-500"
@@ -675,26 +809,12 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
               {isElectron && (
                 <button
                   onClick={handleChooseApk}
-                  className="rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 px-4 text-xs font-semibold text-white cursor-pointer transition-all shrink-0 flex items-center gap-1.5"
+                  className="rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 text-xs font-semibold text-white cursor-pointer transition-all shrink-0 flex items-center gap-1.5"
                 >
                   <Eye className="h-3.5 w-3.5" /> Browse PC...
                 </button>
               )}
             </div>
-          </div>
-          
-          <div className="space-y-1 block mt-4 md:mt-0">
-            <span className="text-[9px] uppercase tracking-wider font-mono text-slate-500 block">Fast Setup shortcut</span>
-            <button
-              onClick={() => {
-                const samplePath = isElectron ? 'C:\\AndroidKitchen\\Temp\\sample.apk' : 'C:\\AndroidKitchen\\Temp\\sample.apk';
-                setSelectedApkPath(samplePath);
-                setLogs(prev => [...prev, `[SYSTEM] Fast setup triggered: linked AOSP minimal.apk sample.`]);
-              }}
-              className="w-full text-left rounded border border-amber-500/20 bg-amber-500/5 hover:bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-500 transition-all cursor-pointer flex items-center justify-center gap-1.5"
-            >
-              <Sparkle className="h-3.5 w-3.5" /> Load Stock sample.apk
-            </button>
           </div>
         </div>
       </div>
@@ -705,29 +825,33 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
         {/* COMPRESSION PANEL - DECOMPILE & REBUILD */}
         <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-5 flex flex-col justify-between space-y-4">
           <div className="space-y-4">
-            <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
-              <Hammer className="h-5 w-5 text-cyan-400" />
-              <div>
-                <h3 className="font-sans text-sm font-semibold text-slate-100">Step 2: Execution Pipelines</h3>
-                <p className="text-[10px] text-slate-500 text-wrap">Decompile resource files first, make custom edits, and then compile into output partition.</p>
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Hammer className="h-5 w-5 text-cyan-400" />
+                <div>
+                  <h3 className="font-sans text-sm font-semibold text-slate-100">Step 2: Execution Pipelines</h3>
+                  <p className="text-[10px] text-slate-500 text-wrap">Decompile packages, edit files, and choose decompiled partitions to compile back as real APKs.</p>
+                </div>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               
               {/* TRIGGER DECOMPILE */}
-              <div className="rounded-lg border border-slate-900 bg-slate-900/40 p-4 space-y-3">
-                <div className="flex flex-col">
-                  <span className="text-[10px] uppercase font-mono tracking-wider text-slate-400">Phase A</span>
-                  <span className="text-xs font-bold text-white">APK decoding (Decode)</span>
+              <div className="rounded-lg border border-slate-900 bg-slate-900/40 p-4 space-y-3 flex flex-col justify-between">
+                <div className="space-y-2">
+                  <div className="flex flex-col">
+                    <span className="text-[10px] uppercase font-mono tracking-wider text-slate-400">Phase A</span>
+                    <span className="text-xs font-bold text-white">APK decoding (Decode)</span>
+                  </div>
+                  <p className="text-[10px] text-slate-500 leading-relaxed min-h-[40px]">
+                    Unpacks resources, manifests, assets, and smali registers to C:\AndroidKitchen\Projects\Decoded&lt;apk_name&gt;
+                  </p>
                 </div>
-                <p className="text-[10px] text-slate-500 leading-relaxed min-h-[30px]">
-                  Unpacks APK resources, resources.arsc, dex assemblies, and decompiles Smali files into source representations.
-                </p>
                 <button
                   onClick={handleDecompile}
                   disabled={decompileStatus === 'running' || (!selectedApkPath && isElectron)}
-                  className={`w-full rounded font-semibold text-xs py-2 flex items-center justify-center gap-1.5 transition-all text-slate-950 px-3 ${
+                  className={`w-full rounded font-semibold text-xs py-2 flex items-center justify-center gap-1.5 transition-all text-slate-950 px-3 mt-2 ${
                     decompileStatus === 'running' 
                       ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                       : !selectedApkPath && isElectron
@@ -736,26 +860,45 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
                   }`}
                 >
                   <FolderOpen className="h-3.5 w-3.5" /> 
-                  {decompileStatus === 'running' ? 'Tailing Decompiler...' : 'Run Decompile (Decode)'}
+                  {decompileStatus === 'running' ? 'Decompiling Sources...' : 'Decompile (Decode)'}
                 </button>
               </div>
 
               {/* TRIGGER REPACK / REBUILD */}
-              <div className="rounded-lg border border-slate-900 bg-slate-900/40 p-4 space-y-3">
-                <div className="flex flex-col">
-                  <span className="text-[10px] uppercase font-mono tracking-wider text-slate-400">Phase B</span>
-                  <span className="text-xs font-bold text-white">Repack Packaging (Build)</span>
+              <div className="rounded-lg border border-slate-900 bg-slate-900/40 p-4 space-y-3 flex flex-col justify-between">
+                <div className="space-y-2">
+                  <div className="flex flex-col">
+                    <span className="text-[10px] uppercase font-mono tracking-wider text-slate-400">Phase B</span>
+                    <span className="text-xs font-bold text-white">Repack Packaging (Build)</span>
+                  </div>
+                  <p className="text-[10px] text-slate-500 leading-relaxed min-h-[40px]">
+                    Rebuilds layouts and classes. Choose active workspace context to packaging output.
+                  </p>
+                  
+                  {decodedFolders.length > 0 ? (
+                    <select
+                      value={selectedDecodedFolder}
+                      onChange={(e) => {
+                        setSelectedDecodedFolder(e.target.value);
+                      }}
+                      className="w-full rounded border border-slate-800 bg-slate-950 px-2 py-1 text-[10px] text-slate-200 outline-none focus:border-amber-500 cursor-pointer"
+                    >
+                      {decodedFolders.map(folder => (
+                        <option key={folder.id} value={folder.id}>{folder.name}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p className="text-[9px] text-slate-500 italic">No decoded workspaces found</p>
+                  )}
                 </div>
-                <p className="text-[10px] text-slate-500 leading-relaxed min-h-[30px]">
-                  Aggregates all edited XML layouts, assemblies, and resources back into standard compiled Android application packets.
-                </p>
+
                 <button
                   onClick={handleRepack}
-                  disabled={repackStatus === 'running' || !hasDecompiledFiles}
-                  className={`w-full rounded font-semibold text-xs py-2 flex items-center justify-center gap-1.5 transition-all px-3 ${
+                  disabled={repackStatus === 'running' || !selectedDecodedFolder}
+                  className={`w-full rounded font-semibold text-xs py-2 flex items-center justify-center gap-1.5 transition-all px-3 mt-1 ${
                     repackStatus === 'running' 
                       ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                      : !hasDecompiledFiles
+                      : !selectedDecodedFolder
                       ? 'bg-slate-800/50 text-slate-600 cursor-not-allowed'
                       : 'bg-emerald-400 text-slate-950 hover:bg-emerald-500 cursor-pointer shadow-xs'
                   }`}
@@ -802,14 +945,14 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
 
               <button
                 onClick={() => {
-                  // Direct navigation to decompile folder
-                  const key = tree['root/Projects/decompiled_apk'] ? 'root/Projects/decompiled_apk' : 'root/workspace/decompiled/minimal';
-                  onSelectNodeInExplorer(key);
-                  addTerminalLine('Focused decompile volume root in file tree.', 'info');
+                  if (selectedDecodedFolder) {
+                    onSelectNodeInExplorer(selectedDecodedFolder);
+                    addTerminalLine(`Focused ${tree[selectedDecodedFolder]?.name} root file volume in tree explorer.`, 'info');
+                  }
                 }}
-                disabled={!hasDecompiledFiles}
+                disabled={!selectedDecodedFolder}
                 className={`py-1.5 px-3 rounded border text-left flex items-center justify-between transition-all font-semibold ${
-                  hasDecompiledFiles 
+                  selectedDecodedFolder 
                     ? 'border-slate-800 hover:border-amber-500/20 bg-slate-900 text-slate-300 hover:bg-slate-800 cursor-pointer' 
                     : 'border-slate-900 bg-slate-900/20 text-slate-600 cursor-not-allowed'
                 }`}
@@ -820,21 +963,17 @@ export const ApkToolStudio: React.FC<ApkToolStudioProps> = ({
 
               <button
                 onClick={() => {
-                  // Focus Smali dir
-                  const key = tree['root/Projects/decompiled_apk/smali'] 
-                    ? 'root/Projects/decompiled_apk/smali' 
-                    : tree['root/Projects/decompiled_apk/smali_classes1'] 
-                    ? 'root/Projects/decompiled_apk/smali_classes1'
-                    : 'root/workspace/decompiled/minimal/smali';
-                  if (tree[key]) {
-                    onSelectNodeInExplorer(key);
-                  } else {
-                    addTerminalLine('No explicitly labeled smali/ folder discovered. Browse decompiled tree for alternate modules.', 'warn');
-                  }
+                  if (!selectedDecodedFolder) return;
+                  const key = tree[`${selectedDecodedFolder}/smali`] 
+                    ? `${selectedDecodedFolder}/smali` 
+                    : tree[`${selectedDecodedFolder}/smali_classes1`] 
+                    ? `${selectedDecodedFolder}/smali_classes1`
+                    : selectedDecodedFolder;
+                  onSelectNodeInExplorer(key);
                 }}
-                disabled={!hasDecompiledFiles}
+                disabled={!selectedDecodedFolder}
                 className={`py-1.5 px-3 rounded border text-left flex items-center justify-between transition-all font-semibold ${
-                  hasDecompiledFiles 
+                  selectedDecodedFolder 
                     ? 'border-slate-800 hover:border-amber-500/20 bg-slate-900 text-slate-300 hover:bg-slate-800 cursor-pointer' 
                     : 'border-slate-900 bg-slate-900/20 text-slate-600 cursor-not-allowed'
                 }`}

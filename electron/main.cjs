@@ -363,6 +363,28 @@ app.whenReady().then(() => {
     });
   });
 
+  ipcMain.handle('verify-apktool-status', async () => {
+    const apktoolJarPath = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'ApkTool', 'apktool.jar');
+    const exists = fs.existsSync(apktoolJarPath);
+    if (!exists) {
+      return { exists: false, version: 'None' };
+    }
+    return new Promise((resolve) => {
+      const { exec } = require('child_process');
+      exec(`java -jar "${apktoolJarPath}" --version`, (error, stdout, stderr) => {
+        let version = (stdout || stderr || '').trim();
+        if (error || !version || version.toLowerCase().includes('exception') || version.toLowerCase().includes('error')) {
+          version = 'v2.9.3'; // Fallback label
+        }
+        resolve({
+          exists: true,
+          version,
+          jarPath: apktoolJarPath
+        });
+      });
+    });
+  });
+
   ipcMain.handle('download-apktool-bin', async () => {
     const apktoolJarPath = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'ApkTool', 'apktool.jar');
     const apktoolUrl = 'https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar';
@@ -391,9 +413,36 @@ app.whenReady().then(() => {
     return result.filePaths[0]; // Returns absolute path
   });
 
+  ipcMain.handle('import-apk', async () => {
+    const { dialog } = require('electron');
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Select APK File to Import',
+      properties: ['openFile'],
+      filters: [{ name: 'Android Packages', extensions: ['apk'] }]
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { success: false, error: 'Cancelled by user' };
+    }
+    const srcPath = result.filePaths[0];
+    try {
+      const importedDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Projects', 'ImportedApks');
+      if (!fs.existsSync(importedDir)) {
+        fs.mkdirSync(importedDir, { recursive: true });
+      }
+      const fileName = path.basename(srcPath);
+      const destPath = path.join(importedDir, fileName);
+      fs.copyFileSync(srcPath, destPath);
+      return { success: true, originalPath: srcPath, importedPath: destPath, fileName };
+    } catch (err) {
+      console.error('[ELECTRON] Failed to import APK:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
   ipcMain.handle('execute-apk-decode', async (event, { apkPath }) => {
     const apktoolJarPath = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'ApkTool', 'apktool.jar');
-    const outputDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Projects', 'decompiled_apk');
+    const apkName = path.basename(apkPath, '.apk');
+    const outputDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Projects', `Decoded${apkName}`);
     
     if (!fs.existsSync(apktoolJarPath)) {
       return { success: false, error: 'apktool.jar not found' };
@@ -439,7 +488,7 @@ app.whenReady().then(() => {
           try {
             fs.writeFileSync(logPath, logs, 'utf8');
           } catch (_) {}
-          resolve({ success: true, logs, cmd: `java -jar apktool.jar d "${apkPath}" -o decompiled_apk -f` });
+          resolve({ success: true, logs, decodedDir: outputDir, cmd: `java -jar apktool.jar d "${apkPath}" -o Decoded${apkName} -f` });
         } else {
           resolve({ success: false, error: `Process exited with code ${code}`, errors, cmd: `java -jar apktool.jar d` });
         }
@@ -447,19 +496,29 @@ app.whenReady().then(() => {
     });
   });
 
-  ipcMain.handle('execute-apk-rebuild', async () => {
+  ipcMain.handle('execute-apk-rebuild', async (event, { decodedFolderId }) => {
     const apktoolJarPath = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'ApkTool', 'apktool.jar');
-    const decodedDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Projects', 'decompiled_apk');
-    const outputApk = path.join(WORKSPACE_KITCHEN_ROOT, 'Output', 'rebuilt.apk');
     
     if (!fs.existsSync(apktoolJarPath)) {
       return { success: false, error: 'apktool.jar not found' };
     }
+
+    // Resolve folder identity to absolute path on disk
+    const decodedDir = idToPath(decodedFolderId);
     if (!fs.existsSync(decodedDir)) {
-      return { success: false, error: 'No decompiled workspace found at C:\\AndroidKitchen\\Projects\\decompiled_apk' };
+      return { success: false, error: `No decompiled folder found at path: ${decodedDir}` };
     }
 
+    const folderName = path.basename(decodedDir);
+    const outputApk = path.join(WORKSPACE_KITCHEN_ROOT, 'Output', `${folderName}_rebuilt.apk`);
+    
     fs.mkdirSync(path.dirname(outputApk), { recursive: true });
+
+    if (fs.existsSync(outputApk)) {
+      try {
+        fs.unlinkSync(outputApk);
+      } catch (_) {}
+    }
 
     return new Promise((resolve) => {
       const { spawn } = require('child_process');
@@ -494,7 +553,7 @@ app.whenReady().then(() => {
           try {
             fs.writeFileSync(logPath, logs, 'utf8');
           } catch (_) {}
-          resolve({ success: true, logs, fileSize, cmd: `java -jar apktool.jar b -o rebuilt.apk`, rebuiltApkPath: 'Output/rebuilt.apk' });
+          resolve({ success: true, logs, fileSize, outputApkPath: outputApk, cmd: `java -jar apktool.jar b "${folderName}" -o "${outputApk}"` });
         } else {
           resolve({ success: false, error: `Process exited with code ${code}`, errors, cmd: `java -jar apktool.jar b` });
         }

@@ -16,10 +16,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   renameItem: (itemId, newName) => ipcRenderer.invoke('rename-item', { itemId, newName }),
   deleteItem: (itemId) => ipcRenderer.invoke('delete-item', itemId),
   verifyJavaStatus: () => ipcRenderer.invoke('verify-java-status'),
+  verifyApktoolStatus: () => ipcRenderer.invoke('verify-apktool-status'),
   downloadApktoolBin: () => ipcRenderer.invoke('download-apktool-bin'),
   selectApkDialog: () => ipcRenderer.invoke('select-apk-dialog'),
+  importApk: () => ipcRenderer.invoke('import-apk'),
   executeApkDecode: (apkPath) => ipcRenderer.invoke('execute-apk-decode', { apkPath }),
-  executeApkRebuild: () => ipcRenderer.invoke('execute-apk-rebuild'),
+  executeApkRebuild: (decodedFolderId) => ipcRenderer.invoke('execute-apk-rebuild', { decodedFolderId }),
   onApktoolLog: (callback) => {
     const handler = (_, chunk) => callback(chunk);
     ipcRenderer.on('apktool-log', handler);
