@@ -5,7 +5,19 @@
 
 import React, { useEffect, useState } from 'react';
 import MonacoEditor from '@monaco-editor/react';
-import { FileCode, X, Save, Sparkles, Check } from 'lucide-react';
+import { 
+  FileCode, 
+  X, 
+  Save, 
+  Sparkles, 
+  Check, 
+  AlertTriangle, 
+  RefreshCw, 
+  Cpu, 
+  HardDrive, 
+  Info, 
+  Layers 
+} from 'lucide-react';
 import { ProjectTree } from '../types';
 
 interface CodeEditorProps {
@@ -16,6 +28,16 @@ interface CodeEditorProps {
   onCloseTab: (id: string) => void;
   onUpdateFileContent: (fileId: string, content: string) => void;
 }
+
+const isBinaryFile = (fileName: string): boolean => {
+  const name = fileName.toLowerCase();
+  const binaryNames = ['boot.img', 'kernel', 'image', 'image.gz', 'image.lz4', 'dtb', 'dtbo.img', 'vbmeta.img'];
+  if (binaryNames.includes(name)) return true;
+  if (name.endsWith('.img') || name.endsWith('.gz') || name.endsWith('.lz4') || name.endsWith('.dtb') || name.endsWith('.bin') || name.endsWith('.apk') || name.endsWith('.so') || name.endsWith('.jar')) {
+    return true;
+  }
+  return false;
+};
 
 export const CodeEditor: React.FC<CodeEditorProps> = ({
   tree,
@@ -28,6 +50,11 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const [localContent, setLocalContent] = useState('');
   const [isSaved, setIsSaved] = useState(true);
   const lastTypedValueRef = React.useRef('');
+
+  // Binary states
+  const [binaryInfo, setBinaryInfo] = useState<any | null>(null);
+  const [loadingBinary, setLoadingBinary] = useState(false);
+  const [binaryError, setBinaryError] = useState<string | null>(null);
 
   const activeNode = activeTabId ? tree[activeTabId] : null;
 
@@ -42,12 +69,297 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     }
   }, [activeTabId, activeNode ? activeNode.content : null]);
 
+  // Fetch binary metadata on tab change if active tab is a binary file
+  useEffect(() => {
+    if (activeTabId && activeNode && isBinaryFile(activeNode.name)) {
+      setLoadingBinary(true);
+      setBinaryError(null);
+      setBinaryInfo(null);
+
+      const isElectron = typeof window !== 'undefined' && 'electronAPI' in window;
+      if (isElectron && (window as any).electronAPI && (window as any).electronAPI.getBinaryInfo) {
+        (window as any).electronAPI.getBinaryInfo(activeTabId)
+          .then((res: any) => {
+            if (res && res.success) {
+              setBinaryInfo(res);
+            } else {
+              setBinaryError(res?.error || 'Failed to analyze binary headers');
+            }
+            setLoadingBinary(false);
+          })
+          .catch((err: any) => {
+            setBinaryError(err.message || 'IPC invocation error');
+            setLoadingBinary(false);
+          });
+      } else {
+        // web fallback
+        fetch('/api/workspace/get-binary-info', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileId: activeTabId }),
+        })
+          .then(res => res.json())
+          .then(data => {
+            if (data.success) {
+              setBinaryInfo(data);
+            } else {
+              setBinaryError(data.error || 'Failed to inspect binary file');
+            }
+            setLoadingBinary(false);
+          })
+          .catch(err => {
+            setBinaryError(err.message || 'Network error analyzing binary file');
+            setLoadingBinary(false);
+          });
+      }
+    } else {
+      setBinaryInfo(null);
+      setLoadingBinary(false);
+      setBinaryError(null);
+    }
+  }, [activeTabId, activeNode ? activeNode.name : null]);
+
+  const formatBytes = (bytes: number): string => {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  };
+
   if (!activeTabId || !activeNode) {
     return (
       <div className="flex h-full flex-col items-center justify-center bg-slate-900 text-slate-500 font-sans">
-        <FileCode className="h-12 w-12 text-slate-705 mb-3" />
+        <FileCode className="h-12 w-12 text-slate-700 mb-3" />
         <p className="text-sm">No files open in editor</p>
         <p className="text-xs text-slate-600 mt-1">Select a file in the Android Kitchen Explorer to customize its source.</p>
+      </div>
+    );
+  }
+
+  // Handle binary editor block replacement
+  if (isBinaryFile(activeNode.name)) {
+    return (
+      <div className="flex h-full flex-col bg-slate-900 overflow-hidden">
+        {/* Editor Tab Headers Strip */}
+        <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950 overflow-x-auto shrink-0 select-none">
+          <div className="flex items-center">
+            {openTabs.map(tabId => {
+              const node = tree[tabId];
+              if (!node) return null;
+              const isActive = tabId === activeTabId;
+              return (
+                <div
+                  key={tabId}
+                  onClick={() => onSelectTab(tabId)}
+                  className={`group flex items-center gap-2 border-r border-slate-900 px-4 py-2.5 text-xs font-mono transition-colors cursor-pointer ${
+                    isActive 
+                      ? 'bg-slate-900 text-amber-400 border-t-2 border-t-amber-500' 
+                      : 'bg-slate-950 text-slate-500 hover:bg-slate-900/60 hover:text-slate-300'
+                  }`}
+                >
+                  <span className="truncate max-w-[120px]">{node.name}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCloseTab(tabId);
+                    }}
+                    className="rounded p-0.5 text-slate-600 hover:bg-slate-800 hover:text-slate-300"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2 px-4 py-1">
+            <span className="flex items-center gap-1.5 rounded-full bg-red-950/40 border border-red-900/30 px-2 py-0.5 text-[10px] font-mono font-semibold text-red-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse"></span>
+              Binary Mode
+            </span>
+          </div>
+        </div>
+
+        {/* Main Content Pane */}
+        <div className="flex-1 overflow-y-auto p-6 text-slate-300 font-sans">
+          {/* Header Warning Banner */}
+          <div className="mb-6 flex items-start gap-4 rounded-lg bg-amber-500/10 border border-amber-500/20 p-4">
+            <AlertTriangle className="h-6 w-6 text-amber-500 shrink-0 mt-0.5" />
+            <div>
+              <h3 className="text-sm font-semibold text-amber-400">Binary file detected. Editing disabled.</h3>
+              <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                Raw binary files cannot be edited as text assets. If this is a partition or kernel image, you can use built-in tools like MagiskBoot or ApkTool in other sections of the kitchen workspace to unpack, adjust, and repack them safely.
+              </p>
+            </div>
+          </div>
+
+          {loadingBinary ? (
+            <div className="flex flex-col items-center justify-center p-12 text-slate-400">
+              <RefreshCw className="h-8 w-8 text-amber-500 animate-spin mb-3" />
+              <p className="text-sm">Analyzing binary file structure...</p>
+            </div>
+          ) : binaryError ? (
+            <div className="rounded-lg bg-red-500/10 border border-red-500/25 p-4 text-sm text-red-400 font-mono">
+              <h4 className="font-semibold mb-1">Analysis Failed</h4>
+              <p>{binaryError}</p>
+            </div>
+          ) : binaryInfo ? (
+            <div className="space-y-6">
+              {/* General details group */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Info Card 1: Asset Blueprint */}
+                <div className="rounded-lg bg-slate-950 border border-slate-800 p-4">
+                  <div className="flex items-center gap-2 mb-3">
+                    <Info className="h-4 w-4 text-blue-400" />
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 font-mono text-[10px]">Asset Blueprint</h4>
+                  </div>
+                  <div className="space-y-2 text-xs font-mono">
+                    <div className="flex justify-between py-1 border-b border-slate-900 pb-1.5">
+                      <span className="text-slate-500">Filename:</span>
+                      <span className="text-sky-400 font-bold">{binaryInfo.name}</span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-slate-900 pb-1.5">
+                      <span className="text-slate-500">File Size:</span>
+                      <span className="text-amber-400 font-bold">
+                        {formatBytes(binaryInfo.size)} 
+                        <span className="text-[10px] text-slate-600 ml-1">({binaryInfo.size} bytes)</span>
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-slate-900 pb-1.5">
+                      <span className="text-slate-500">Partition Type:</span>
+                      <span className="text-emerald-400 font-medium">{binaryInfo.partitionType || 'Raw Binary Image'}</span>
+                    </div>
+                    <div className="flex justify-between py-1 pt-1.5">
+                      <span className="text-slate-500">Status:</span>
+                      <span className="text-emerald-500 font-bold uppercase text-[10px] bg-emerald-950/40 border border-emerald-900/30 px-1.5 py-0.5 rounded">Safe / Loaded</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Info Card 2: Cryptographic Signature */}
+                <div className="rounded-lg bg-slate-950 border border-slate-800 p-4">
+                  <div className="flex items-center gap-2 mb-3">
+                    <Layers className="h-4 w-4 text-purple-400" />
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 font-mono text-[10px]">Cryptographic Signature</h4>
+                  </div>
+                  <div className="space-y-3 font-mono">
+                    <div className="bg-slate-900/80 rounded border border-slate-850 p-2 text-xs">
+                      <div className="text-[10px] text-slate-500 mb-1 uppercase font-semibold">SHA-256 Checksum</div>
+                      <div className="break-all text-purple-300 select-all font-mono py-0.5 font-bold tracking-tight">{binaryInfo.sha256}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Conditional Boot Image Header Section */}
+              {binaryInfo.isAndroidBoot && binaryInfo.bootHeader && (
+                <div className="rounded-lg bg-slate-950 border border-slate-800 p-5">
+                  <div className="flex items-center gap-2 mb-4 border-b border-slate-800 pb-2">
+                    <Cpu className="h-5 w-5 text-amber-550" />
+                    <div>
+                      <h4 className="text-sm font-bold text-slate-200">Android Boot Image Header</h4>
+                      <p className="text-[10px] text-slate-500 tracking-wide font-mono">Parsed directly from magic ANDROID! block offsets</p>
+                    </div>
+                  </div>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-3 text-xs font-mono">
+                    <div className="flex justify-between py-1.5 border-b border-slate-900">
+                      <span className="text-slate-500">Magic Bytes:</span>
+                      <span className="text-emerald-400 font-bold">{binaryInfo.bootHeader.magic}</span>
+                    </div>
+                    <div className="flex justify-between py-1.5 border-b border-slate-900">
+                      <span className="text-slate-500">Header version:</span>
+                      <span className="text-amber-400 font-bold">{binaryInfo.bootHeader.headerVersion}</span>
+                    </div>
+                    <div className="flex justify-between py-1.5 border-b border-slate-900">
+                      <span className="text-slate-500">Kernel Size:</span>
+                      <span className="text-slate-300">{formatBytes(binaryInfo.bootHeader.kernelSize)}</span>
+                    </div>
+                    <div className="flex justify-between py-1.5 border-b border-slate-900">
+                      <span className="text-slate-500">Ramdisk Size:</span>
+                      <span className="text-slate-300">{formatBytes(binaryInfo.bootHeader.ramdiskSize)}</span>
+                    </div>
+                    <div className="flex justify-between py-1.5 border-b border-slate-900">
+                      <span className="text-slate-500">Second Stage Size:</span>
+                      <span className="text-slate-300">{formatBytes(binaryInfo.bootHeader.secondSize)}</span>
+                    </div>
+                    <div className="flex justify-between py-1.5 border-b border-slate-900">
+                      <span className="text-slate-500">Page Block Size:</span>
+                      <span className="text-slate-300">{binaryInfo.bootHeader.pageSize} bytes</span>
+                    </div>
+                    <div className="flex justify-between py-1.5 border-b border-slate-900">
+                      <span className="text-slate-500">OS Build/Version:</span>
+                      <span className="text-sky-400">{binaryInfo.bootHeader.osVersion}</span>
+                    </div>
+                    <div className="flex justify-between py-1.5 border-b border-slate-900">
+                      <span className="text-slate-500">Security Patch Level:</span>
+                      <span className="text-sky-450 font-medium">{binaryInfo.bootHeader.osPatchLevel}</span>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 bg-slate-900/60 rounded border border-slate-850 p-3 font-mono">
+                    <div className="text-[10px] text-slate-500 mb-1.5 uppercase font-semibold">Kernel Cmdline Parameters</div>
+                    <div className="text-xs text-slate-300 select-all leading-relaxed whitespace-pre-wrap break-all pr-2 max-h-24 overflow-y-auto bg-slate-950/40 p-2 rounded border border-slate-900">
+                      {binaryInfo.bootHeader.cmdline || '(empty kernel command-line)'}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Conditional Kernel Images Info Section */}
+              {binaryInfo.kernelInfo && (
+                <div className="rounded-lg bg-slate-950 border border-slate-800 p-5">
+                  <div className="flex items-center gap-2 mb-4 border-b border-slate-800 pb-2">
+                    <HardDrive className="h-5 w-5 text-indigo-400" />
+                    <div>
+                      <h4 className="text-sm font-bold text-slate-200">Linux Kernel Metadata</h4>
+                      <p className="text-[10px] text-slate-500 tracking-wide font-mono">Structure analysis based on micro-signature scanning</p>
+                    </div>
+                  </div>
+                  
+                  <div className="space-y-4 text-xs font-mono">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="bg-slate-900 p-3 rounded border border-slate-855">
+                        <div className="text-[10px] text-slate-500 mb-0.5 uppercase font-semibold">Detected Compression Type</div>
+                        <div className="text-sm font-bold text-indigo-400 mt-1">{binaryInfo.kernelInfo.compression}</div>
+                      </div>
+                      <div className="bg-slate-900 p-3 rounded border border-slate-855">
+                        <div className="text-[10px] text-slate-500 mb-0.5 uppercase font-semibold font-mono">File Payload Size</div>
+                        <div className="text-sm font-bold text-amber-400 mt-1">{formatBytes(binaryInfo.size)}</div>
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-900 p-3 rounded border border-slate-855">
+                      <div className="text-[10px] text-slate-500 mb-1.5 uppercase font-semibold">Extracted Metadata Description</div>
+                      <div className="text-slate-300 leading-relaxed font-sans">{binaryInfo.kernelInfo.metadata || 'No additional kernel strings found.'}</div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center p-12 text-slate-500 border border-dashed border-slate-800 rounded-lg bg-slate-950/50">
+              <AlertTriangle className="h-8 w-8 text-slate-700 mb-2 animate-bounce" />
+              <p className="text-sm">Binary data structure ready. Click below or inspect using available extraction tools.</p>
+              <p className="text-xs text-slate-650 mt-1 font-mono">RAW SIZE: {activeNode.content ? 'N/A' : '0'} bytes</p>
+            </div>
+          )}
+        </div>
+
+        {/* Editor Bottom Info Stat line */}
+        <div className="flex items-center justify-between border-t border-slate-800 bg-slate-950 px-4 py-1.5 font-mono text-[10px] text-slate-500 shrink-0">
+          <div className="flex items-center gap-4">
+            <span>PATH: {activeTabId}</span>
+            <span>SIZE: {binaryInfo?.size ? formatBytes(binaryInfo.size) : 'N/A'}</span>
+            <span>TYPE: BINARY</span>
+          </div>
+          <div className="flex items-center gap-1.5 text-red-400 font-semibold uppercase">
+            <Layers className="h-3 w-3" />
+            <span>Inspection Layer Active</span>
+          </div>
+        </div>
       </div>
     );
   }

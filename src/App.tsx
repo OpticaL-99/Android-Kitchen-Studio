@@ -36,6 +36,16 @@ const getTimestamp = () => {
   return now.toTimeString().split(' ')[0];
 };
 
+const isBinaryFile = (fileName: string): boolean => {
+  const name = fileName.toLowerCase();
+  const binaryNames = ['boot.img', 'kernel', 'image', 'image.gz', 'image.lz4', 'dtb', 'dtbo.img', 'vbmeta.img'];
+  if (binaryNames.includes(name)) return true;
+  if (name.endsWith('.img') || name.endsWith('.gz') || name.endsWith('.lz4') || name.endsWith('.dtb') || name.endsWith('.bin') || name.endsWith('.apk') || name.endsWith('.so') || name.endsWith('.jar')) {
+    return true;
+  }
+  return false;
+};
+
 export default function App() {
   const isElectron = typeof window !== 'undefined' && 'electronAPI' in window;
 
@@ -364,6 +374,27 @@ export default function App() {
         setActiveTabId(nodeId);
         setActiveView('editor');
       };
+
+      if (isBinaryFile(node.name)) {
+        const handleBinaryInit = () => {
+          setTree(prev => ({
+            ...prev,
+            [nodeId]: {
+              ...prev[nodeId],
+              content: '[BINARY_FILE_PLACEHOLDER]',
+            },
+          }));
+          addTerminalLine(`✔ Binary file recognized: ${node.name}. Opened inspector preview.`, 'success');
+          setTimeout(openTabAndFocus, 50);
+        };
+        
+        if (node.content === undefined) {
+          handleBinaryInit();
+        } else {
+          openTabAndFocus();
+        }
+        return;
+      }
 
       if (node.content === undefined) {
         addTerminalLine(`Loading physical file content: ${node.name}...`, 'info');

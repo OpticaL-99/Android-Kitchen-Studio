@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getAppInfo: () => ipcRenderer.invoke('get-app-info'),
   readWorkspaceTree: () => ipcRenderer.invoke('read-workspace-tree'),
   readFile: (fileId) => ipcRenderer.invoke('read-file', fileId),
+  getBinaryInfo: (fileId) => ipcRenderer.invoke('get-binary-info', fileId),
   saveFile: (fileId, content) => ipcRenderer.invoke('save-file', { fileId, content }),
   createFile: (parentId, name) => ipcRenderer.invoke('create-file', { parentId, name }),
   createFolder: (parentId, name) => ipcRenderer.invoke('create-folder', { parentId, name }),

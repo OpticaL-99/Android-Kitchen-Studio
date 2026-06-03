@@ -274,6 +274,153 @@ app.whenReady().then(() => {
     }
   });
 
+  ipcMain.handle('get-binary-info', (event, fileId) => {
+    const crypto = require('crypto');
+    try {
+      const fullPath = idToPath(fileId);
+      if (fs.existsSync(fullPath)) {
+        const stats = fs.statSync(fullPath);
+        const size = stats.size;
+        
+        // Read header slice
+        const fd = fs.openSync(fullPath, 'r');
+        const headerBuffer = Buffer.alloc(Math.min(size, 4096));
+        fs.readSync(fd, headerBuffer, 0, headerBuffer.length, 0);
+        fs.closeSync(fd);
+        
+        // Calculate SHA-256 hash
+        const rawBuffer = fs.readFileSync(fullPath);
+        const sha2 = crypto.createHash('sha256').update(rawBuffer).digest('hex');
+        
+        const fileName = path.basename(fullPath);
+        const lowerName = fileName.toLowerCase();
+        
+        let isAndroidBoot = false;
+        let bootHeader = null;
+        let partitionType = 'N/A';
+        
+        const magic = headerBuffer.toString('ascii', 0, 8);
+        if (magic === 'ANDROID!') {
+          isAndroidBoot = true;
+          partitionType = 'Android Boot Image';
+          
+          try {
+            const kernelSize = headerBuffer.readUInt32LE(8);
+            const ramdiskSize = headerBuffer.readUInt32LE(16);
+            const secondSize = headerBuffer.readUInt32LE(24);
+            const pageSize = headerBuffer.readUInt32LE(36);
+            const headerVersion = headerBuffer.readUInt32LE(40);
+            
+            const osValue = headerBuffer.readUInt32LE(44);
+            let osVersion = 'N/A';
+            let osPatchLevel = 'N/A';
+            if (osValue !== 0) {
+              const major = (osValue >> 25) & 0x7f;
+              const minor = (osValue >> 18) & 0x7f;
+              const patch = (osValue >> 11) & 0x7f;
+              const year = ((osValue >> 4) & 0x7f) + 2000;
+              const month = osValue & 0xf;
+              osVersion = `${major}.${minor}.${patch}`;
+              osPatchLevel = `${year}-${String(month).padStart(2, '0')}`;
+            }
+            
+            const rawCmd = headerBuffer.toString('ascii', 64, 576);
+            const nullIdx = rawCmd.indexOf('\0');
+            const cmdline = nullIdx !== -1 ? rawCmd.substring(0, nullIdx) : rawCmd;
+            
+            bootHeader = {
+              magic,
+              headerVersion,
+              kernelSize,
+              ramdiskSize,
+              secondSize,
+              pageSize,
+              osVersion,
+              osPatchLevel,
+              cmdline
+            };
+          } catch (e) {
+            console.error('Error parsing boot header in Electron:', e);
+          }
+        } else if (lowerName.endsWith('.img')) {
+          partitionType = 'Raw Partition Image';
+        } else if (lowerName.endsWith('.bin')) {
+          partitionType = 'Generic Binary';
+        } else if (lowerName.endsWith('.apk')) {
+          partitionType = 'Android Application Package';
+        } else if (lowerName === 'dtb' || lowerName.endsWith('.dtb')) {
+          partitionType = 'Device Tree Blob (DTB)';
+        } else if (lowerName === 'dtbo.img') {
+          partitionType = 'Device Tree Blob Overlay (DTBO)';
+        } else if (lowerName === 'vbmeta.img') {
+          partitionType = 'Verified Boot Metadata (VBMeta)';
+        }
+        
+        let kernelInfo = null;
+        const isKernelName = lowerName === 'kernel' || lowerName.startsWith('image');
+        
+        if (isKernelName || lowerName.endsWith('.lz4') || lowerName.endsWith('.gz')) {
+          let compression = 'Uncompressed / Unknown';
+          let metadata = 'Raw Linux Kernel Image';
+          
+          if (headerBuffer[0] === 0x1f && headerBuffer[1] === 0x8b) {
+            compression = 'Gzip (GNU zip)';
+            metadata = 'Compressed kernel format (Gzip)';
+          } else if (headerBuffer[0] === 0x04 && headerBuffer[1] === 0x22 && headerBuffer[2] === 0x4d && headerBuffer[3] === 0x18) {
+            compression = 'LZ4 Frame';
+            metadata = 'High-speed compressed kernel format (LZ4)';
+          } else if (headerBuffer[0] === 0x18 && headerBuffer[1] === 0x4c && headerBuffer[2] === 0x21 && headerBuffer[3] === 0x02) {
+            compression = 'LZ4 Legacy';
+            metadata = 'Compressed kernel format (LZ4 Legacy)';
+          } else if (headerBuffer[0] === 0xfd && headerBuffer[1] === 0x37 && headerBuffer[2] === 0x7a && headerBuffer[3] === 0x58 && headerBuffer[4] === 0x5a && headerBuffer[5] === 0x00) {
+            compression = 'XZ (LZMA2)';
+            metadata = 'High-ratio compressed kernel format (XZ)';
+          } else if (headerBuffer[0] === 0x42 && headerBuffer[1] === 0x5a && headerBuffer[2] === 0x68) {
+            compression = 'Bzip2';
+            metadata = 'Compressed kernel format (Bzip2)';
+          } else if (headerBuffer[0] === 0x28 && headerBuffer[1] === 0xb5 && headerBuffer[2] === 0x2f && headerBuffer[3] === 0xfd) {
+            compression = 'ZStandard (zstd)';
+            metadata = 'Modern high-compression kernel format (ZSTD)';
+          } else if (headerBuffer[0] === 0x89 && headerBuffer[1] === 0x4c && headerBuffer[2] === 0x5a && headerBuffer[3] === 0x4f && headerBuffer[4] === 0x00) {
+            compression = 'LZO';
+            metadata = 'Lempel-Ziv-Oberhumer compressed format';
+          } else if (headerBuffer[0] === 0x5d && headerBuffer[1] === 0x00 && headerBuffer[2] === 0x00 && headerBuffer[3] === 0x00) {
+            compression = 'LZMA';
+            metadata = 'Lempel-Ziv-Markov chain algorithm format';
+          } else {
+            // Check for ARM64 kernel image signature at offset 56 ('ARM\x64' magic)
+            const arm64Magic = headerBuffer.toString('ascii', 56, 60);
+            if (arm64Magic === 'ARM\x64' || arm64Magic === 'ARMd') {
+              compression = 'None (Plain Binary)';
+              metadata = 'Executable ARM64 Linux Kernel Image (Uncompressed)';
+            }
+          }
+          
+          kernelInfo = {
+            compression,
+            metadata
+          };
+        }
+        
+        return {
+          success: true,
+          name: fileName,
+          size,
+          sha256: sha2,
+          isAndroidBoot,
+          bootHeader,
+          partitionType,
+          kernelInfo
+        };
+      } else {
+        return { success: false, error: 'File not found on disk' };
+      }
+    } catch (err) {
+      console.error('IPC Error in get-binary-info:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
   ipcMain.handle('save-file', (event, { fileId, content }) => {
     try {
       const fullPath = idToPath(fileId);
