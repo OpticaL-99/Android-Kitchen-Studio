@@ -18,6 +18,26 @@ const IS_WIN = process.platform === 'win32';
 const WORKSPACE_KITCHEN_ROOT = IS_WIN ? 'C:\\AndroidKitchen' : path.join(process.cwd(), 'C_AndroidKitchen');
 const WORKSPACE_DIR = WORKSPACE_KITCHEN_ROOT;
 
+const TOOL_DIR = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools');
+const LPUNPACK = path.join(TOOL_DIR, 'lpunpack.exe');
+const SIMG2IMG = path.join(TOOL_DIR, 'simg2img.exe');
+const LPMake = path.join(TOOL_DIR, 'lpmake.exe');
+const IMG2SIMG = path.join(TOOL_DIR, 'img2simg.exe');
+
+const resolveBinaryPath = (binPath: string): string => {
+  if (fs.existsSync(binPath)) return binPath;
+  const baseName = path.basename(binPath, '.exe');
+  const dirName = path.dirname(binPath);
+  const isWin = process.platform === 'win32';
+  const platBin = isWin ? `${baseName}.exe` : baseName;
+  const directPath = path.join(dirName, platBin);
+  if (fs.existsSync(directPath)) return directPath;
+  const subFolderName = baseName === 'magiskboot' ? 'MagiskBoot' : baseName;
+  const subFolderPath = path.join(dirName, subFolderName, platBin);
+  if (fs.existsSync(subFolderPath)) return subFolderPath;
+  return binPath;
+};
+
 const APKTOOL_DIR = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'ApkTool');
 const APKTOOL_JAR_PATH = path.join(APKTOOL_DIR, 'apktool.jar');
 const SAMPLE_APK_PATH = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'sample.apk');
@@ -606,10 +626,7 @@ async function startServer() {
       
       const destBootImg = path.join(unpackedDir, 'boot.img');
       
-      const binName = process.platform === 'win32' ? 'magiskboot.exe' : 'magiskboot';
-      const magiskbootFolder = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'MagiskBoot');
-      const magiskbootDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', binName);
-      const binaryPath = fs.existsSync(magiskbootDirect) ? magiskbootDirect : path.join(magiskbootFolder, binName);
+      const binaryPath = resolveBinaryPath(path.join(TOOL_DIR, 'magiskboot.exe'));
       const binExists = fs.existsSync(binaryPath);
       
       if (binExists) {
@@ -823,10 +840,7 @@ async function startServer() {
         try { fs.unlinkSync(outputBoot); } catch (_) {}
       }
       
-      const binName = process.platform === 'win32' ? 'magiskboot.exe' : 'magiskboot';
-      const magiskbootFolder = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'MagiskBoot');
-      const magiskbootDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', binName);
-      const binaryPath = fs.existsSync(magiskbootDirect) ? magiskbootDirect : path.join(magiskbootFolder, binName);
+      const binaryPath = resolveBinaryPath(path.join(TOOL_DIR, 'magiskboot.exe'));
       const binExists = fs.existsSync(binaryPath);
       
       if (binExists) {
@@ -1124,11 +1138,62 @@ async function startServer() {
     });
   });
 
+  // API Route: Attach/Register partition image
+  app.post('/api/partition/attach', (req, res) => {
+    const { filename, base64Data } = req.body;
+    if (!filename) {
+      return res.status(400).json({ success: false, error: 'filename is required' });
+    }
+    
+    try {
+      const ext = path.extname(filename);
+      const baseName = path.basename(filename, ext).toLowerCase();
+      
+      let partitionName = 'system';
+      if (baseName.includes('system')) partitionName = 'system';
+      else if (baseName.includes('vendor')) partitionName = 'vendor';
+      else if (baseName.includes('product')) partitionName = 'product';
+      else if (baseName.includes('super')) partitionName = 'super';
+      else partitionName = baseName;
+
+      const targetDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', partitionName);
+      if (!fs.existsSync(targetDir)) {
+        fs.mkdirSync(targetDir, { recursive: true });
+      }
+      
+      const destPath = path.join(targetDir, filename);
+      if (base64Data) {
+        const buffer = Buffer.from(base64Data, 'base64');
+        fs.writeFileSync(destPath, buffer);
+      } else {
+        fs.writeFileSync(destPath, 'RAW_IMAGE_MOCK_STREAM', 'utf8');
+      }
+
+      res.json({
+        success: true,
+        fileName: filename,
+        partitionName,
+        fileId: `root/Temp/Partitions/${partitionName}/${filename}`,
+        destPath
+      });
+    } catch (err: any) {
+      console.error('[SERVER] Failed to attach partition:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   // API Route: Load partition (.img file)
   app.post('/api/partition/load', (req, res) => {
-    const { filePath } = req.body;
+    let filePath = req.body.filePath;
+    let filename = req.body.filename;
+    let partitionName = req.body.partitionName || '';
+
+    if (!filePath && filename) {
+      filePath = `root/Imports/${filename}`;
+    }
+
     if (!filePath) {
-      return res.status(400).json({ success: false, error: 'filePath is required' });
+      return res.status(400).json({ success: false, error: 'filePath or filename is required' });
     }
     
     const absolutePath = idToPath(filePath);
@@ -1142,12 +1207,13 @@ async function startServer() {
       const baseName = path.basename(absolutePath, ext).toLowerCase();
       
       // Determine partition name from file name
-      let partitionName = 'system';
-      if (baseName.includes('system')) partitionName = 'system';
-      else if (baseName.includes('vendor')) partitionName = 'vendor';
-      else if (baseName.includes('product')) partitionName = 'product';
-      else if (baseName.includes('super')) partitionName = 'super';
-      else partitionName = baseName;
+      if (!partitionName) {
+        if (baseName.includes('system')) partitionName = 'system';
+        else if (baseName.includes('vendor')) partitionName = 'vendor';
+        else if (baseName.includes('product')) partitionName = 'product';
+        else if (baseName.includes('super')) partitionName = 'super';
+        else partitionName = baseName;
+      }
 
       const targetDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', partitionName);
       
@@ -1189,14 +1255,8 @@ async function startServer() {
       logsList.push(`[INFO] Image Magic Analysis: detected ${magicString}`);
 
       const { spawnSync } = require('child_process');
-      const binSuffix = process.platform === 'win32' ? '.exe' : '';
-
-      // Define real tool paths (check both direct and nested paths for absolute robustness)
-      const simg2imgBinDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', `simg2img${binSuffix}`);
-      const simg2imgBinPath = fs.existsSync(simg2imgBinDirect) ? simg2imgBinDirect : path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'simg2img', `simg2img${binSuffix}`);
-
-      const lpunpackBinDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', `lpunpack${binSuffix}`);
-      const lpunpackBinPath = fs.existsSync(lpunpackBinDirect) ? lpunpackBinDirect : path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'lpunpack', `lpunpack${binSuffix}`);
+      const simg2imgBinPath = resolveBinaryPath(SIMG2IMG);
+      const lpunpackBinPath = resolveBinaryPath(LPUNPACK);
 
       let currentExtractSource = absolutePath;
       let isRealUnpackExecuted = false;
@@ -1239,12 +1299,17 @@ async function startServer() {
 
       // Check if real files were extracted. If none exist on disk in the output folder, write the comprehensive mock files
       const hasRealFiles = fs.existsSync(targetDir) && fs.readdirSync(targetDir).length > 0;
+      const binExistsForThis = (partitionName === 'super' && fs.existsSync(lpunpackBinPath)) || (isSparse && fs.existsSync(simg2imgBinPath));
+
       if (hasRealFiles) {
         logsList.push(`[INFO] Extracted files found in workspace Target: ${targetDir}`);
         const filesFound = fs.readdirSync(targetDir);
         for (const file of filesFound) {
           logsList.push(`  - Extracted Partition Node: ${file}`);
         }
+      } else if (binExistsForThis) {
+        logsList.push(`[ERROR] Extraction failed. Binary tools are present but extraction did not generate any files under ${targetDir}. Sandbox mock fallback is disabled.`);
+        return res.json({ success: false, status: 'error', error: 'Extraction failed: binary tool did not produce expected file outputs.', logs: logsList.join('\n') });
       } else {
         logsList.push(`[INFO] Output partition target directory: ${targetDir}`);
         logsList.push(`[INFO] Mounting ext4 raw filesystem loop device on virtual node...`);
@@ -1585,13 +1650,8 @@ async function startServer() {
 
       // 2. Perform compiling/repack checks & operations
       const { spawnSync } = require('child_process');
-      const binSuffix = process.platform === 'win32' ? '.exe' : '';
-
-      const img2simgBinDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', `img2simg${binSuffix}`);
-      const img2simgBinPath = fs.existsSync(img2simgBinDirect) ? img2simgBinDirect : path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'img2simg', `img2simg${binSuffix}`);
-
-      const lpmakeBinDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', `lpmake${binSuffix}`);
-      const lpmakeBinPath = fs.existsSync(lpmakeBinDirect) ? lpmakeBinDirect : path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'lpmake', `lpmake${binSuffix}`);
+      const img2simgBinPath = resolveBinaryPath(IMG2SIMG);
+      const lpmakeBinPath = resolveBinaryPath(LPMake);
 
       const outputImageName = `${partitionId}_rebuilt.img`;
       const outputImagePath = path.join(WORKSPACE_KITCHEN_ROOT, 'Output', outputImageName);

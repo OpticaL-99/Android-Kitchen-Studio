@@ -12,6 +12,27 @@ const https = require('https');
 const IS_WIN = process.platform === 'win32';
 const WORKSPACE_KITCHEN_ROOT = IS_WIN ? 'C:\\AndroidKitchen' : path.join(process.cwd(), 'C_AndroidKitchen');
 
+const TOOL_DIR = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools');
+const MAGISKBOOT = path.join(TOOL_DIR, 'magiskboot.exe');
+const LPUNPACK = path.join(TOOL_DIR, 'lpunpack.exe');
+const LPMake = path.join(TOOL_DIR, 'lpmake.exe');
+const SIMG2IMG = path.join(TOOL_DIR, 'simg2img.exe');
+const IMG2SIMG = path.join(TOOL_DIR, 'img2simg.exe');
+
+const resolveBinaryPath = (binPath) => {
+  if (fs.existsSync(binPath)) return binPath;
+  const baseName = path.basename(binPath, '.exe');
+  const dirName = path.dirname(binPath);
+  const isWin = process.platform === 'win32';
+  const platBin = isWin ? `${baseName}.exe` : baseName;
+  const directPath = path.join(dirName, platBin);
+  if (fs.existsSync(directPath)) return directPath;
+  const subFolderName = baseName === 'magiskboot' ? 'MagiskBoot' : baseName;
+  const subFolderPath = path.join(dirName, subFolderName, platBin);
+  if (fs.existsSync(subFolderPath)) return subFolderPath;
+  return binPath;
+};
+
 // Redirect-aware download helper for local download of apktool.jar via Electron
 function downloadUrl(url, dest) {
   return new Promise((resolve, reject) => {
@@ -722,10 +743,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('verify-magiskboot-status', async () => {
-    const binName = IS_WIN ? 'magiskboot.exe' : 'magiskboot';
-    const magiskbootFolder = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'MagiskBoot');
-    const magiskbootDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', binName);
-    const binaryPath = fs.existsSync(magiskbootDirect) ? magiskbootDirect : path.join(magiskbootFolder, binName);
+    const binaryPath = resolveBinaryPath(MAGISKBOOT);
     const exists = fs.existsSync(binaryPath);
     if (!exists) {
       return { exists: false, version: 'magiskboot.exe not found', binaryPath };
@@ -773,10 +791,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('execute-magiskboot-unpack', async (event, { bootImgPath }) => {
-    const binName = IS_WIN ? 'magiskboot.exe' : 'magiskboot';
-    const magiskbootFolder = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'MagiskBoot');
-    const magiskbootDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', binName);
-    const binaryPath = fs.existsSync(magiskbootDirect) ? magiskbootDirect : path.join(magiskbootFolder, binName);
+    const binaryPath = resolveBinaryPath(MAGISKBOOT);
     const binExists = fs.existsSync(binaryPath);
     
     const absoluteBootImgPath = idToPath(bootImgPath);
@@ -1058,10 +1073,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('execute-magiskboot-repack', async (event, { unpackedFolderId }) => {
-    const binName = IS_WIN ? 'magiskboot.exe' : 'magiskboot';
-    const magiskbootFolder = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'MagiskBoot');
-    const magiskbootDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', binName);
-    const binaryPath = fs.existsSync(magiskbootDirect) ? magiskbootDirect : path.join(magiskbootFolder, binName);
+    const binaryPath = resolveBinaryPath(MAGISKBOOT);
     
     const unpackedDir = idToPath(unpackedFolderId);
     if (!fs.existsSync(unpackedDir)) {
@@ -1202,6 +1214,67 @@ app.whenReady().then(() => {
     }
   });
 
+  ipcMain.handle('attach-partition', async () => {
+    const { dialog } = require('electron');
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Select Partition Image (.img) to Attach',
+      properties: ['openFile'],
+      filters: [{ name: 'Android Partitions / GSI Images', extensions: ['img'] }]
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { success: false, error: 'Cancelled by user' };
+    }
+    const srcPath = result.filePaths[0];
+    try {
+      const fileName = path.basename(srcPath);
+      const ext = path.extname(srcPath);
+      const baseName = path.basename(srcPath, ext).toLowerCase();
+      
+      let partitionName = 'system';
+      if (baseName.includes('system')) partitionName = 'system';
+      else if (baseName.includes('vendor')) partitionName = 'vendor';
+      else if (baseName.includes('product')) partitionName = 'product';
+      else if (baseName.includes('super')) partitionName = 'super';
+      else partitionName = baseName;
+
+      const targetDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', partitionName);
+      if (!fs.existsSync(targetDir)) {
+        fs.mkdirSync(targetDir, { recursive: true });
+      }
+      const destPath = path.join(targetDir, fileName);
+      fs.copyFileSync(srcPath, destPath);
+      
+      return { 
+        success: true, 
+        originalPath: srcPath, 
+        importedPath: destPath, 
+        fileName, 
+        partitionName,
+        fileId: `root/Temp/Partitions/${partitionName}/${fileName}`
+      };
+    } catch (err) {
+      console.error('[ELECTRON] Failed to attach partition image:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('unpack-partition', async (event, { partitionImg }) => {
+    const absoluteImg = idToPath(partitionImg);
+    const unpackDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', path.basename(partitionImg));
+    const { spawnSync } = require('child_process');
+    if (!fs.existsSync(unpackDir)) {
+      fs.mkdirSync(unpackDir, { recursive: true });
+    }
+    const resolvedBin = resolveBinaryPath(LPUNPACK);
+    const result = spawnSync(resolvedBin, [absoluteImg], { cwd: unpackDir });
+    return {
+      success: result.status === 0,
+      status: result.status,
+      stdout: result.stdout ? result.stdout.toString() : '',
+      stderr: result.stderr ? result.stderr.toString() : ''
+    };
+  });
+
   ipcMain.handle('load-partition', async (event, filePath) => {
     const absolutePath = idToPath(filePath);
     try {
@@ -1251,12 +1324,8 @@ app.whenReady().then(() => {
       logsList.push(`[INFO] Image Magic Analysis: detected ${magicString}`);
       
       const { spawnSync } = require('child_process');
-      const binSuffix = process.platform === 'win32' ? '.exe' : '';
-      const simg2imgBinDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', `simg2img${binSuffix}`);
-      const simg2imgBinPath = fs.existsSync(simg2imgBinDirect) ? simg2imgBinDirect : path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'simg2img', `simg2img${binSuffix}`);
-
-      const lpunpackBinDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', `lpunpack${binSuffix}`);
-      const lpunpackBinPath = fs.existsSync(lpunpackBinDirect) ? lpunpackBinDirect : path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'lpunpack', `lpunpack${binSuffix}`);
+      const simg2imgBinPath = resolveBinaryPath(SIMG2IMG);
+      const lpunpackBinPath = resolveBinaryPath(LPUNPACK);
 
       let currentExtractSource = absolutePath;
       let isRealUnpackExecuted = false;
@@ -1299,12 +1368,17 @@ app.whenReady().then(() => {
       logsList.push(`[INFO] Mounting ext4 raw filesystem loop device on virtual node...`);
 
       const hasRealFiles = fs.existsSync(targetDir) && fs.readdirSync(targetDir).length > 0;
+      const binExistsForThis = (partitionName === 'super' && fs.existsSync(lpunpackBinPath)) || (isSparse && fs.existsSync(simg2imgBinPath));
+
       if (hasRealFiles) {
         logsList.push(`[INFO] Extracted files found in workspace Target: ${targetDir}`);
         const filesFound = fs.readdirSync(targetDir);
         for (const file of filesFound) {
           logsList.push(`  - Extracted Partition Node: ${file}`);
         }
+      } else if (binExistsForThis) {
+        logsList.push(`[ERROR] Extraction failed. Binary tools are present but extraction did not generate any files under ${targetDir}. Sandbox mock fallback is disabled.`);
+        return { success: false, error: 'Extraction failed: binary tool did not produce expected file outputs.', logs: logsList.join('\n') };
       } else {
         // Write comprehensive high-fidelity structures so the Monaco workspace is fully populated
         if (partitionName === 'system') {
@@ -1620,13 +1694,8 @@ app.whenReady().then(() => {
       logsList.push(`[SUCCESS] Backup compiled and validated successfully.`);
 
       const { spawnSync } = require('child_process');
-      const binSuffix = process.platform === 'win32' ? '.exe' : '';
-
-      const img2simgBinDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', `img2simg${binSuffix}`);
-      const img2simgBinPath = fs.existsSync(img2simgBinDirect) ? img2simgBinDirect : path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'img2simg', `img2simg${binSuffix}`);
-
-      const lpmakeBinDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', `lpmake${binSuffix}`);
-      const lpmakeBinPath = fs.existsSync(lpmakeBinDirect) ? lpmakeBinDirect : path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'lpmake', `lpmake${binSuffix}`);
+      const img2simgBinPath = resolveBinaryPath(IMG2SIMG);
+      const lpmakeBinPath = resolveBinaryPath(LPMake);
 
       const outputImageName = `${partitionId}_rebuilt.img`;
       const outputImagePath = path.join(WORKSPACE_KITCHEN_ROOT, 'Output', outputImageName);
