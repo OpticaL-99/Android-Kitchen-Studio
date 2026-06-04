@@ -73,6 +73,7 @@ export default function App() {
 
   // 4c. Draggable Terminal Height State
   const [terminalHeight, setTerminalHeight] = useState<number>(240);
+  const [terminalWidth, setTerminalWidth] = useState<number>(640);
 
   // 5. Scrolling Terminal line buffers state
   const [terminalLines, setTerminalLines] = useState<TerminalLine[]>([
@@ -883,6 +884,35 @@ export default function App() {
     }
   };
 
+  // Handle: Duplicate workspace item (file or folder)
+  const handleDuplicateItem = useCallback((nodeId: string) => {
+    const node = tree[nodeId];
+    if (!node) return;
+
+    const handleDuplicateSuccess = (newId: string) => {
+      syncPhysicalTree(); // Fully sync representation
+      setSelectedNodeId(newId);
+      addTerminalLine(`Duplicate Successful: Duplicated '${node.name}' physically.`, 'success');
+    };
+
+    fetch('/api/workspace/duplicate-item', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemId: nodeId }),
+    })
+    .then(res => res.json())
+    .then(data => {
+      if (data.success && data.newId) {
+        handleDuplicateSuccess(data.newId);
+      } else {
+        addTerminalLine(`Failed to duplicate item: ${data.error}`, 'error');
+      }
+    })
+    .catch(err => {
+      addTerminalLine(`Failed to duplicate item: ${err.message}`, 'error');
+    });
+  }, [tree, addTerminalLine, syncPhysicalTree]);
+
   // Handle: Refresh button action (Reload tree states but keep expanded paths!)
   const handleRefreshTree = useCallback(() => {
     // 1. Reset file hierarchy
@@ -1127,6 +1157,7 @@ export default function App() {
             onNewFolderClick={triggerNewFolderModal}
             onDeleteClick={triggerDeleteConfirmModal}
             onRenameClick={triggerRenameModal}
+            onDuplicateClick={handleDuplicateItem}
             onRefreshClick={handleRefreshTree}
             onImportApk={handleImportApk}
           />
@@ -1237,13 +1268,101 @@ export default function App() {
               window.addEventListener('mouseup', handleMouseUp);
             }}
           />
-          <div style={{ height: `${terminalHeight}px` }} className="shrink-0 flex flex-col min-h-0 border-t border-[#2a2a2a]">
-            <ConsoleTerminal
-              lines={terminalLines}
-              onAddLine={addTerminalLine}
-              onClear={handleClearTerminal}
-              onCookAction={handleCookAction}
+          <div 
+            style={{ height: `${terminalHeight}px` }} 
+            className="shrink-0 flex flex-row min-h-0 border-t border-[#2a2a2a] bg-[#141414] w-full"
+          >
+            {/* Left diagnostics panel */}
+            <div className="flex-1 min-w-0 flex flex-col bg-[#0e0e0e] border-r border-[#1a1a1a]">
+              {/* Header block resembling terminal styling */}
+              <div className="flex items-center justify-between border-b border-[#202020] bg-[#141414] px-4 py-2 shrink-0 select-none">
+                <div className="flex items-center gap-2">
+                  <Cpu className="h-4 w-4 text-blue-500 animate-pulse" />
+                  <span className="font-sans font-bold text-xs tracking-wider uppercase text-slate-400">Kitchen Diagnostics</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="font-mono text-[10px] text-emerald-400 uppercase font-black">Online State</span>
+                </div>
+              </div>
+
+              {/* Dynamic stats contents */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-3 font-mono text-[10.5px] text-slate-400 scrollbar-thin scrollbar-thumb-slate-800">
+                <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-b border-[#1b1b1b] pb-2">
+                  <div>
+                    <span className="text-slate-600">WORKSPACE PATH:</span>
+                    <p className="text-blue-400 font-bold truncate">/root/workspace</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-600">ACTIVE BUILDER TARGET:</span>
+                    <p className="text-indigo-400 font-bold truncate">
+                      {selectedNodeId ? (tree[selectedNodeId]?.name || 'N/A') : '(no explorer items selected)'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="text-slate-600 text-[9.5px] uppercase font-bold tracking-wider">COMPILER ENVIRONMENT OVERVIEW</span>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[10px]">
+                    <div className="bg-[#121212] p-1.5 rounded border border-[#1b1b1b] flex items-center justify-between">
+                      <span className="text-slate-500">ApkTool Framework:</span>
+                      <span className="text-blue-400 font-semibold">v2.9.3 (AAPT2 ACTIVE)</span>
+                    </div>
+                    <div className="bg-[#121212] p-1.5 rounded border border-[#1b1b1b] flex items-center justify-between">
+                      <span className="text-slate-500">MagiskBoot Engine:</span>
+                      <span className="text-indigo-400">native-v26.1 (x86_64)</span>
+                    </div>
+                    <div className="bg-[#121212] p-1.5 rounded border border-[#1b1b1b] flex items-center justify-between">
+                      <span className="text-slate-500">OpenJDK Runtime:</span>
+                      <span className="text-emerald-400">JDK 17.0.2 ARM64</span>
+                    </div>
+                    <div className="bg-[#121212] p-1.5 rounded border border-[#1b1b1b] flex items-center justify-between">
+                      <span className="text-slate-500">Virtual Mounts Count:</span>
+                      <span className="text-amber-400">{Object.keys(tree).length} nodes loaded</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-1.5">
+                  <div className="flex items-center justify-between text-[9px] text-slate-500 border-t border-[#1b1b1b] pt-2">
+                    <span>HOST: CLOUD-CONTAINER V3000</span>
+                    <span>ACTIVE SCHEMA: AAPT2 LINK COMPILATION</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Vertical drag divider handle for resizing width of terminal */}
+            <div
+              className="w-1 bg-[#232323] hover:bg-blue-500/80 cursor-ew-resize transition-colors h-full select-none shrink-0"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                const startX = e.clientX;
+                const startWidth = terminalWidth;
+                const handleMouseMove = (moveEvent: MouseEvent) => {
+                  const deltaX = moveEvent.clientX - startX;
+                  // Since the terminal resides on the right side, dragging left (negative deltaX) INCREASES its space allocation.
+                  const newWidth = Math.max(250, Math.min(1100, startWidth - deltaX));
+                  setTerminalWidth(newWidth);
+                };
+                const handleMouseUp = () => {
+                  window.removeEventListener('mousemove', handleMouseMove);
+                  window.removeEventListener('mouseup', handleMouseUp);
+                };
+                window.addEventListener('mousemove', handleMouseMove);
+                window.addEventListener('mouseup', handleMouseUp);
+              }}
             />
+
+            {/* Right Side: Terminal shell panel */}
+            <div style={{ width: `${terminalWidth}px` }} className="shrink-0 flex flex-col min-h-0">
+              <ConsoleTerminal
+                lines={terminalLines}
+                onAddLine={addTerminalLine}
+                onClear={handleClearTerminal}
+                onCookAction={handleCookAction}
+              />
+            </div>
           </div>
         </main>
       </div>

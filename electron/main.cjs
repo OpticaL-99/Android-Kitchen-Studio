@@ -669,7 +669,7 @@ app.whenReady().then(() => {
 
     return new Promise((resolve) => {
       const { spawn } = require('child_process');
-      const cp = spawn('java', ['-jar', apktoolJarPath, 'b', decodedDir, '-o', outputApk], { shell: true });
+      const cp = spawn('java', ['-jar', apktoolJarPath, 'b', decodedDir, '-o', outputApk, '--use-aapt2'], { shell: true });
       
       let logs = '';
       let errors = '';

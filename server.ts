@@ -986,6 +986,57 @@ async function startServer() {
     }
   });
 
+  // API Route: Duplicate physical item in workspace
+  app.post('/api/workspace/duplicate-item', (req, res) => {
+    const { itemId } = req.body;
+    const oldPath = idToPath(itemId);
+    if (!oldPath.startsWith(WORKSPACE_KITCHEN_ROOT) || !fs.existsSync(oldPath)) {
+      return res.status(403).json({ success: false, error: 'Access denied or item not found' });
+    }
+    try {
+      const ext = path.extname(oldPath);
+      const base = path.basename(oldPath, ext);
+      const dir = path.dirname(oldPath);
+      
+      let newName = `${ext ? base + '_copy' : base + '_copy'}${ext}`;
+      let newPath = path.join(dir, newName);
+      
+      // Auto-increment copy suffix if already exists
+      let counter = 1;
+      while (fs.existsSync(newPath)) {
+        newName = `${ext ? base + '_copy' + counter : base + '_copy' + counter}${ext}`;
+        newPath = path.join(dir, newName);
+        counter++;
+      }
+
+      const stat = fs.statSync(oldPath);
+      if (stat.isDirectory()) {
+        if (typeof fs.cpSync === 'function') {
+          fs.cpSync(oldPath, newPath, { recursive: true });
+        } else {
+          const copyRecursiveSync = (src: string, dest: string) => {
+            const stats = fs.statSync(src);
+            const isDirectory = stats.isDirectory();
+            if (isDirectory) {
+              fs.mkdirSync(dest, { recursive: true });
+              fs.readdirSync(src).forEach((childItemName) => {
+                copyRecursiveSync(path.join(src, childItemName), path.join(dest, childItemName));
+              });
+            } else {
+              fs.copyFileSync(src, dest);
+            }
+          };
+          copyRecursiveSync(oldPath, newPath);
+        }
+      } else {
+        fs.copyFileSync(oldPath, newPath);
+      }
+      res.json({ success: true, newId: pathToId(newPath) });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   // API Route: Repack / Build APK
   app.post('/api/apktool/build', (req, res) => {
     if (!fs.existsSync(APKTOOL_JAR_PATH)) {
@@ -1024,7 +1075,7 @@ async function startServer() {
     }
 
     console.log(`[SERVER] Invoking real apktool repacker build to: ${outputApk}`);
-    const cmd = `java -jar "${APKTOOL_JAR_PATH}" b "${absoluteFolder}" -o "${outputApk}"`;
+    const cmd = `java -jar "${APKTOOL_JAR_PATH}" b "${absoluteFolder}" -o "${outputApk}" --use-aapt2`;
 
     exec(cmd, (error, stdout, stderr) => {
       const logs = stdout || '';

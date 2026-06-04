@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { 
   Folder, 
   FolderOpen, 
@@ -19,7 +19,8 @@ import {
   ChevronDown,
   Terminal,
   FileText,
-  Edit
+  Edit,
+  Copy
 } from 'lucide-react';
 import { ProjectTree, FileNode } from '../types';
 
@@ -34,6 +35,7 @@ interface FileExplorerProps {
   onNewFolderClick: () => void;
   onDeleteClick: () => void;
   onRenameClick?: () => void;
+  onDuplicateClick?: (id: string) => void;
   onRefreshClick: () => void;
   onImportApk?: (filename: string, base64Data: string) => void;
 }
@@ -49,9 +51,11 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   onNewFolderClick,
   onDeleteClick,
   onRenameClick,
+  onDuplicateClick,
   onRefreshClick,
   onImportApk,
 }) => {
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
 
   // Retrieve the selected node if any
   const selectedNode = selectedNodeId ? tree[selectedNodeId] : null;
@@ -129,6 +133,16 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
           <div
             onClick={() => onSelectNode(nodeId)}
             onDoubleClick={() => onDoubleClickNode && onDoubleClickNode(nodeId)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onSelectNode(nodeId);
+              setContextMenu({
+                x: e.clientX,
+                y: e.clientY,
+                nodeId,
+              });
+            }}
             className={`group flex items-center justify-between px-3 py-1.5 cursor-pointer text-xs select-none transition-all duration-150 ${
               isSelected 
                 ? 'bg-blue-500/10 border-l-2 border-blue-500 text-blue-400' 
@@ -221,34 +235,6 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
           >
             <FolderPlus className="h-4 w-4" />
           </button>
-
-          {onRenameClick && (
-            <button
-              onClick={onRenameClick}
-              disabled={!selectedNodeId || selectedNodeId === 'root'}
-              title={selectedNodeId && selectedNodeId !== 'root' ? `Rename ${selectedNode?.name}` : 'Rename selected item'}
-              className={`flex h-7 w-7 items-center justify-center rounded border transition-all ${
-                selectedNodeId && selectedNodeId !== 'root'
-                  ? 'bg-slate-850 border-slate-800 text-slate-300 hover:text-cyan-400 hover:border-cyan-500/30 hover:bg-slate-800 cursor-pointer'
-                  : 'bg-slate-900/40 border-slate-900 text-slate-600 cursor-not-allowed'
-              }`}
-            >
-              <Edit className="h-4 w-4" />
-            </button>
-          )}
-          
-          <button
-            onClick={onDeleteClick}
-            disabled={!selectedNodeId || selectedNodeId === 'root'}
-            title={selectedNodeId && selectedNodeId !== 'root' ? `Delete ${selectedNode?.name}` : 'Delete selected item'}
-            className={`flex h-7 w-7 items-center justify-center rounded border transition-all ${
-              selectedNodeId && selectedNodeId !== 'root'
-                ? 'bg-slate-850 border-slate-800 text-slate-300 hover:text-rose-400 hover:border-rose-500/30 hover:bg-slate-800 cursor-pointer'
-                : 'bg-slate-900/40 border-slate-900 text-slate-600 cursor-not-allowed'
-            }`}
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
         </div>
 
         <div className="flex gap-1.5">
@@ -303,6 +289,81 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       <div className="flex-1 overflow-y-auto py-2 scrollbar-thin scrollbar-thumb-slate-800">
         {renderTreeNodes('root')}
       </div>
+
+      {/* Context Menu Panel overlay */}
+      {contextMenu && (
+        <>
+          <div 
+            className="fixed inset-0 z-40 bg-transparent" 
+            onClick={() => setContextMenu(null)} 
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setContextMenu(null);
+            }} 
+          />
+          <div 
+            className="fixed z-50 min-w-[140px] rounded-lg border border-[#2d2d2d] bg-[#141414] p-1 shadow-lg font-sans text-xs text-slate-200 outline-hidden select-none animate-in fade-in duration-75"
+            style={{ 
+              top: `${contextMenu.y}px`, 
+              left: `${contextMenu.x}px` 
+            }}
+          >
+            {tree[contextMenu.nodeId]?.type === 'file' && (
+              <button
+                onClick={() => {
+                  if (onDoubleClickNode) {
+                    onDoubleClickNode(contextMenu.nodeId);
+                  }
+                  setContextMenu(null);
+                }}
+                className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left hover:bg-blue-600 hover:text-white transition-colors cursor-pointer text-slate-300"
+              >
+                <FileCode className="h-3.5 w-3.5 text-blue-400" />
+                <span>Edit File</span>
+              </button>
+            )}
+
+            <button
+              onClick={() => {
+                if (onRenameClick) {
+                  onRenameClick();
+                }
+                setContextMenu(null);
+              }}
+              className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left hover:bg-blue-600 hover:text-white transition-colors cursor-pointer text-slate-300"
+            >
+              <Edit className="h-3.5 w-3.5 text-cyan-400" />
+              <span>Rename</span>
+            </button>
+
+            {onDuplicateClick && (
+              <button
+                onClick={() => {
+                  onDuplicateClick(contextMenu.nodeId);
+                  setContextMenu(null);
+                }}
+                className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left hover:bg-blue-600 hover:text-white transition-colors cursor-pointer text-slate-300"
+              >
+                <Copy className="h-3.5 w-3.5 text-indigo-400" />
+                <span>Duplicate</span>
+              </button>
+            )}
+
+            <div className="my-1 border-t border-[#222222]" />
+
+            <button
+              onClick={() => {
+                onDeleteClick();
+                setContextMenu(null);
+              }}
+              className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-rose-400 hover:bg-rose-600 hover:text-white transition-colors cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+              <span>Delete</span>
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 };
