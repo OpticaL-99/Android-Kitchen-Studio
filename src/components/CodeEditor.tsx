@@ -28,6 +28,7 @@ interface CodeEditorProps {
   onCloseTab: (id: string) => void;
   onUpdateFileContent: (fileId: string, content: string) => void;
   isExtractingBoot?: boolean;
+  isExtractingPartition?: boolean;
 }
 
 const isBinaryFile = (fileName: string): boolean => {
@@ -50,7 +51,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   onCloseTab,
   onUpdateFileContent,
   isExtractingBoot = false,
+  isExtractingPartition = false,
 }) => {
+  const isLocked = isExtractingBoot || isExtractingPartition;
   const [localContent, setLocalContent] = useState('');
   const [isSaved, setIsSaved] = useState(true);
   const lastTypedValueRef = React.useRef('');
@@ -179,9 +182,14 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           </div>
 
           <div className="flex items-center gap-2 px-4 py-1">
+            {activeTabId && activeTabId.includes('Temp/Partitions/') && (
+              <span className="flex items-center gap-1.5 rounded-full bg-blue-950/50 border border-blue-900/40 px-2.5 py-0.5 text-[10px] font-mono font-bold text-blue-400">
+                <Layers className="h-3.5 w-3.5" /> Partition Asset
+              </span>
+            )}
             <span className="flex items-center gap-1.5 rounded-full bg-red-950/40 border border-red-900/30 px-2 py-0.5 text-[10px] font-mono font-semibold text-red-400">
               <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse"></span>
-              Binary Mode
+              Binary Mode (Read-Only)
             </span>
           </div>
         </div>
@@ -436,25 +444,25 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           </div>
           <button
             onClick={handleManualSave}
-            disabled={isSaved || isExtractingBoot}
+            disabled={isSaved || isLocked}
             className={`flex items-center gap-1 rounded px-2 py-1 text-[10px] font-semibold transition-all ${
-              isSaved || isExtractingBoot
+              isSaved || isLocked
                 ? 'bg-slate-900 text-slate-500 border border-slate-800 cursor-not-allowed'
                 : 'bg-blue-600 text-white hover:bg-blue-500 cursor-pointer'
             }`}
           >
             {isSaved ? <Check className="h-3 w-3" /> : <Save className="h-3 w-3" />}
-            {isSaved ? 'Synced' : isExtractingBoot ? 'Locked' : 'Write Out'}
+            {isSaved ? 'Synced' : isLocked ? 'Locked' : 'Write Out'}
           </button>
         </div>
       </div>
 
       {/* Editor Workspace viewport */}
       <div className="flex-1 min-h-0 bg-[#1e1e1e] flex flex-col">
-        {isExtractingBoot && (
+        {isLocked && (
           <div className="flex items-center gap-2.5 bg-indigo-950/80 border-b border-indigo-900/50 px-4 py-2 text-[11px] font-mono font-semibold text-indigo-400 animate-pulse shrink-0 animate-in slide-in-from-top-2 duration-200">
             <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-            <span>Sync Locked: MagiskBoot extraction in progress, raw text updates blocked.</span>
+            <span>Sync Locked: Active image unpack/rebuild operation in progress, raw text updates blocked.</span>
           </div>
         )}
         <div className="flex-1 min-h-0">
@@ -475,7 +483,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
               fontFamily: 'JetBrains Mono, Fira Code, Courier New, monospace',
               minimap: { enabled: false },
               automaticLayout: true,
-              readOnly: isExtractingBoot,
+              readOnly: isLocked,
               scrollbar: {
                 vertical: 'visible',
                 horizontal: 'visible',

@@ -15,7 +15,8 @@ import {
   LayoutDashboard,
   ChefHat,
   Puzzle,
-  Hammer
+  Hammer,
+  Layers
 } from 'lucide-react';
 
 import { ProjectTree, TerminalLine, ToolPlugin } from './types';
@@ -29,6 +30,7 @@ import { PluginManagerPanel } from './components/PluginManagerPanel';
 import { getInitialPlugins } from './pluginsData';
 import { ApkToolStudio } from './components/ApkToolStudio';
 import { MagiskBootStudio } from './components/MagiskBootStudio';
+import { PartitionStudio } from './components/PartitionStudio';
 
 // Helper to construct console timestamp strings
 const getTimestamp = () => {
@@ -64,9 +66,10 @@ export default function App() {
   const [openTabs, setOpenTabs] = useState<string[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
 
-  // 4. Multi-view navigation state ('dashboard' or 'editor' or 'plugins' or 'apktool' or 'magiskboot')
-  const [activeView, setActiveView] = useState<'dashboard' | 'editor' | 'plugins' | 'apktool' | 'magiskboot'>('dashboard');
+  // 4. Multi-view navigation state ('dashboard' or 'editor' or 'plugins' or 'apktool' or 'magiskboot' or 'partitions')
+  const [activeView, setActiveView] = useState<'dashboard' | 'editor' | 'plugins' | 'apktool' | 'magiskboot' | 'partitions'>('dashboard');
   const [isExtractingBoot, setIsExtractingBoot] = useState(false);
+  const [isExtractingPartition, setIsExtractingPartition] = useState(false);
 
   // 4b. Phase 3 Plugins architecture state
   const [plugins, setPlugins] = useState<ToolPlugin[]>(() => getInitialPlugins());
@@ -1121,6 +1124,18 @@ export default function App() {
             <Cpu className="h-3.5 w-3.5" />
             MagiskBoot Studio
           </button>
+
+          <button
+            onClick={() => setActiveView('partitions')}
+            className={`flex items-center gap-2 rounded px-3 py-1.5 text-xs font-semibold tracking-wide transition-all duration-150 cursor-pointer ${
+              activeView === 'partitions'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            Partition Studio
+          </button>
         </div>
 
         {/* Utility statistics/links */}
@@ -1186,6 +1201,7 @@ export default function App() {
                 onCloseTab={handleCloseTab}
                 onUpdateFileContent={handleUpdateFileContent}
                 isExtractingBoot={isExtractingBoot}
+                isExtractingPartition={isExtractingPartition}
               />
             )}
             {activeView === 'plugins' && (
@@ -1244,6 +1260,33 @@ export default function App() {
                 addTerminalLine={addTerminalLine}
                 isExtractingBoot={isExtractingBoot}
                 setIsExtractingBoot={setIsExtractingBoot}
+              />
+            )}
+            {activeView === 'partitions' && (
+              <PartitionStudio
+                tree={tree}
+                isElectron={isElectron}
+                electronAPI={(window as any).electronAPI}
+                onRefreshWorkspace={syncPhysicalTree}
+                onSelectNodeInExplorer={(nodeId) => {
+                  setSelectedNodeId(nodeId);
+                  const parts = nodeId.split('/');
+                  setExpandedNodeIds(prev => {
+                    const next = new Set(prev);
+                    let curr = '';
+                    for (const p of parts) {
+                      curr = curr ? `${curr}/${p}` : p;
+                      next.add(curr);
+                    }
+                    return next;
+                  });
+                }}
+                onSetActiveView={(view) => {
+                  if (view === 'editor') setActiveView('editor');
+                }}
+                addTerminalLine={addTerminalLine}
+                isExtractingPartition={isExtractingPartition}
+                setIsExtractingPartition={setIsExtractingPartition}
               />
             )}
           </div>
