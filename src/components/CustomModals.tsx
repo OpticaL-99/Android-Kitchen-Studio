@@ -67,7 +67,7 @@ export const InputModal: React.FC<InputModalProps> = ({
         <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950 px-4 py-3">
           <div className="flex items-center gap-2">
             {iconType === 'file' ? (
-              <FilePlus2 className="h-5 w-5 text-amber-500" />
+              <FilePlus2 className="h-5 w-5 text-blue-500" />
             ) : (
               <FolderPlus className="h-5 w-5 text-indigo-400" />
             )}
@@ -98,7 +98,7 @@ export const InputModal: React.FC<InputModalProps> = ({
                 if (error) setError('');
               }}
               placeholder={placeholder}
-              className="w-full rounded border border-slate-700 bg-slate-850 px-3 py-2 font-mono text-sm text-slate-200 placeholder-slate-500 outline-hidden focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+              className="w-full rounded border border-slate-700 bg-slate-850 px-3 py-2 font-mono text-sm text-slate-200 placeholder-slate-500 outline-hidden focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
             />
             {error && (
               <p className="text-xs text-rose-400">{error}</p>
@@ -116,7 +116,7 @@ export const InputModal: React.FC<InputModalProps> = ({
             </button>
             <button
               type="submit"
-              className="rounded bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 focus:outline-hidden"
+              className="rounded bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 focus:outline-hidden"
             >
               Confirm
             </button>

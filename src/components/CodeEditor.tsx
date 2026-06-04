@@ -156,10 +156,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
                 <div
                   key={tabId}
                   onClick={() => onSelectTab(tabId)}
-                  className={`group flex items-center gap-2 border-r border-slate-900 px-4 py-2.5 text-xs font-mono transition-colors cursor-pointer ${
+                  className={`group flex items-center gap-2 border-r border-[#1a1a1a] px-4 py-2 text-xs font-mono transition-colors cursor-pointer ${
                     isActive 
-                      ? 'bg-slate-900 text-amber-400 border-t-2 border-t-amber-500' 
-                      : 'bg-slate-950 text-slate-500 hover:bg-slate-900/60 hover:text-slate-300'
+                      ? 'bg-[#1e1e1e] text-blue-400 border-t-2 border-t-[#3b82f6]' 
+                      : 'bg-[#141414] text-slate-500 hover:bg-[#1e1e1e]/60 hover:text-slate-300'
                   }`}
                 >
                   <span className="truncate max-w-[120px]">{node.name}</span>
@@ -189,10 +189,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         {/* Main Content Pane */}
         <div className="flex-1 overflow-y-auto p-6 text-slate-300 font-sans">
           {/* Header Warning Banner */}
-          <div className="mb-6 flex items-start gap-4 rounded-lg bg-amber-500/10 border border-amber-500/20 p-4">
-            <AlertTriangle className="h-6 w-6 text-amber-500 shrink-0 mt-0.5" />
+          <div className="mb-6 flex items-start gap-4 rounded-lg bg-blue-500/10 border border-blue-500/20 p-4">
+            <AlertTriangle className="h-6 w-6 text-blue-500 shrink-0 mt-0.5" />
             <div>
-              <h3 className="text-sm font-semibold text-amber-400">Binary file detected. Editing disabled.</h3>
+              <h3 className="text-sm font-semibold text-blue-400">Binary file detected. Editing disabled.</h3>
               <p className="text-xs text-slate-400 mt-1 leading-relaxed">
                 Raw binary files cannot be edited as text assets. If this is a partition or kernel image, you can use built-in tools like MagiskBoot or ApkTool in other sections of the kitchen workspace to unpack, adjust, and repack them safely.
               </p>
@@ -201,7 +201,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
 
           {loadingBinary ? (
             <div className="flex flex-col items-center justify-center p-12 text-slate-400">
-              <RefreshCw className="h-8 w-8 text-amber-500 animate-spin mb-3" />
+              <RefreshCw className="h-8 w-8 text-blue-500 animate-spin mb-3" />
               <p className="text-sm">Analyzing binary file structure...</p>
             </div>
           ) : binaryError ? (
@@ -226,7 +226,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-900 pb-1.5">
                       <span className="text-slate-500">File Size:</span>
-                      <span className="text-amber-400 font-bold">
+                      <span className="text-blue-400 font-bold">
                         {formatBytes(binaryInfo.size)} 
                         <span className="text-[10px] text-slate-600 ml-1">({binaryInfo.size} bytes)</span>
                       </span>
@@ -261,7 +261,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
               {binaryInfo.isAndroidBoot && binaryInfo.bootHeader && (
                 <div className="rounded-lg bg-slate-950 border border-slate-800 p-5">
                   <div className="flex items-center gap-2 mb-4 border-b border-slate-800 pb-2">
-                    <Cpu className="h-5 w-5 text-amber-550" />
+                    <Cpu className="h-5 w-5 text-blue-400" />
                     <div>
                       <h4 className="text-sm font-bold text-slate-200">Android Boot Image Header</h4>
                       <p className="text-[10px] text-slate-500 tracking-wide font-mono">Parsed directly from magic ANDROID! block offsets</p>
@@ -275,7 +275,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
                     </div>
                     <div className="flex justify-between py-1.5 border-b border-slate-900">
                       <span className="text-slate-500">Header version:</span>
-                      <span className="text-amber-400 font-bold">{binaryInfo.bootHeader.headerVersion}</span>
+                      <span className="text-blue-400 font-bold">{binaryInfo.bootHeader.headerVersion}</span>
                     </div>
                     <div className="flex justify-between py-1.5 border-b border-slate-900">
                       <span className="text-slate-500">Kernel Size:</span>
@@ -331,7 +331,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
                       </div>
                       <div className="bg-slate-900 p-3 rounded border border-slate-855">
                         <div className="text-[10px] text-slate-500 mb-0.5 uppercase font-semibold font-mono">File Payload Size</div>
-                        <div className="text-sm font-bold text-amber-400 mt-1">{formatBytes(binaryInfo.size)}</div>
+                        <div className="text-sm font-bold text-blue-400 mt-1">{formatBytes(binaryInfo.size)}</div>
                       </div>
                     </div>
 
@@ -395,9 +395,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   };
 
   return (
-    <div className="flex h-full flex-col bg-slate-900">
+    <div className="flex h-full flex-col bg-[#1e1e1e]">
       {/* Editor Tab Headers Strip */}
-      <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950 overflow-x-auto shrink-0 select-none">
+      <div className="flex items-center justify-between border-b border-slate-800 bg-[#141414] overflow-x-auto shrink-0 select-none">
         <div className="flex items-center">
           {openTabs.map(tabId => {
             const node = tree[tabId];
@@ -407,10 +407,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
               <div
                 key={tabId}
                 onClick={() => onSelectTab(tabId)}
-                className={`group flex items-center gap-2 border-r border-slate-900 px-4 py-2.5 text-xs font-mono transition-colors cursor-pointer ${
+                className={`group flex items-center gap-2 border-r border-[#1a1a1a] px-4 py-2 text-xs font-mono transition-colors cursor-pointer ${
                   isActive 
-                    ? 'bg-slate-900 text-amber-400 border-t-2 border-t-amber-500' 
-                    : 'bg-slate-950 text-slate-500 hover:bg-slate-900/60 hover:text-slate-300'
+                    ? 'bg-[#1e1e1e] text-blue-400 border-t-2 border-t-[#3b82f6]' 
+                    : 'bg-[#141414] text-slate-500 hover:bg-[#1e1e1e]/60 hover:text-slate-300'
                 }`}
               >
                 <span className="truncate max-w-[120px]">{node.name}</span>
@@ -440,7 +440,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
             className={`flex items-center gap-1 rounded px-2 py-1 text-[10px] font-semibold transition-all ${
               isSaved || isExtractingBoot
                 ? 'bg-slate-900 text-slate-500 border border-slate-800 cursor-not-allowed'
-                : 'bg-amber-600 text-white hover:bg-amber-500 cursor-pointer'
+                : 'bg-blue-600 text-white hover:bg-blue-500 cursor-pointer'
             }`}
           >
             {isSaved ? <Check className="h-3 w-3" /> : <Save className="h-3 w-3" />}
@@ -450,7 +450,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       </div>
 
       {/* Editor Workspace viewport */}
-      <div className="flex-1 min-h-0 bg-slate-900 flex flex-col">
+      <div className="flex-1 min-h-0 bg-[#1e1e1e] flex flex-col">
         {isExtractingBoot && (
           <div className="flex items-center gap-2.5 bg-indigo-950/80 border-b border-indigo-900/50 px-4 py-2 text-[11px] font-mono font-semibold text-indigo-400 animate-pulse shrink-0 animate-in slide-in-from-top-2 duration-200">
             <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -466,6 +466,12 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
             onChange={handleEditorChange}
             options={{
               fontSize: 12,
+              lineHeight: 19,
+              letterSpacing: 0.2,
+              tabSize: 4,
+              insertSpaces: true,
+              detectIndentation: true,
+              renderLineHighlight: 'all',
               fontFamily: 'JetBrains Mono, Fira Code, Courier New, monospace',
               minimap: { enabled: false },
               automaticLayout: true,

@@ -95,11 +95,11 @@ export const ConsoleTerminal: React.FC<ConsoleTerminalProps> = ({
   };
 
   return (
-    <div id="terminal-panel" className="flex h-full flex-col border border-slate-800 bg-slate-950 font-mono text-xs text-slate-300">
+    <div id="terminal-panel" className="flex h-full flex-col border border-[#2a2a2a] bg-[#1e1e1e] font-mono text-xs text-slate-300">
       {/* Title bar */}
-      <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-4 py-2">
+      <div className="flex items-center justify-between border-b border-[#2d2d2d] bg-[#141414] px-4 py-2">
         <div className="flex items-center gap-2">
-          <Terminal className="h-4 w-4 text-emerald-400" />
+          <Terminal className="h-4 w-4 text-blue-400" />
           <span className="font-sans font-semibold text-slate-200">Terminal Shell Console</span>
         </div>
         <div className="flex items-center gap-2">
@@ -110,7 +110,7 @@ export const ConsoleTerminal: React.FC<ConsoleTerminalProps> = ({
               onAddLine('📋 Logs copied to clipboard', 'info');
             }}
             title="Copy logs to clipboard"
-            className="flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[10px] text-slate-300 transition-colors hover:bg-slate-700"
+            className="flex items-center gap-1 rounded bg-[#2a2a2a] px-2 py-1 text-[10px] text-slate-300 transition-colors hover:bg-blue-600/20 hover:text-blue-400"
           >
             <Copy className="h-3 w-3" />
             Copy
@@ -118,7 +118,7 @@ export const ConsoleTerminal: React.FC<ConsoleTerminalProps> = ({
           <button
             onClick={onClear}
             title="Clear logs"
-            className="flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[10px] text-slate-300 transition-colors hover:bg-slate-700"
+            className="flex items-center gap-1 rounded bg-[#2a2a2a] px-2 py-1 text-[10px] text-slate-300 transition-colors hover:bg-blue-600/20 hover:text-blue-400"
           >
             <Trash2 className="h-3 w-3" />
             Clear
@@ -129,13 +129,13 @@ export const ConsoleTerminal: React.FC<ConsoleTerminalProps> = ({
       {/* Lines display */}
       <div
         ref={terminalRef}
-        className="flex-1 overflow-y-auto p-4 space-y-1.5 scrollbar-thin scrollbar-thumb-slate-800"
+        className="flex-1 overflow-y-auto p-4 space-y-1.5 scrollbar-thin scrollbar-thumb-[#2d2d2d] scrollbar-track-transparent"
       >
-        <div className="text-slate-500 text-[10px] mb-2 border-b border-slate-900 pb-1.5">
+        <div className="text-slate-500 text-[10px] mb-2 border-b border-[#2d2d2d] pb-1.5 font-sans">
           SYSTEM CONTAINER INGRESS ON PORT 3000 // DEVELOPMENT MODE COLD-START SUCCESS // TYPE 'help' FOR COMMANDS
         </div>
         {lines.map((line, idx) => (
-          <div key={idx} className="flex items-start gap-2 leading-relaxed whitespace-pre-wrap">
+          <div key={idx} className="flex items-start gap-2 leading-relaxed whitespace-pre-wrap font-mono text-[11px]">
             <span className="text-[10px] text-slate-600 select-none pt-0.5">[{line.timestamp}]</span>
             <span className={getLineStyles(line.type)}>{line.text}</span>
           </div>
@@ -143,18 +143,18 @@ export const ConsoleTerminal: React.FC<ConsoleTerminalProps> = ({
       </div>
 
       {/* Input console */}
-      <form onSubmit={handleCommandSubmit} className="flex border-t border-slate-800 bg-slate-900/60 px-4 py-2">
-        <span className="mr-2 text-emerald-500 font-bold select-none">$</span>
+      <form onSubmit={handleCommandSubmit} className="flex border-t border-[#2d2d2d] bg-[#141414] px-4 py-2">
+        <span className="mr-2 text-blue-400 font-bold select-none">$</span>
         <input
           type="text"
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
           placeholder="Enter shell command (e.g. unpack, repack, root, debloat, help)..."
-          className="flex-1 bg-transparent font-mono text-xs text-slate-200 outline-hidden border-none focus:ring-0 p-0"
+          className="flex-1 bg-transparent font-mono text-[11px] text-slate-200 outline-hidden border-none focus:ring-0 p-0 placeholder-slate-650"
         />
         <button
           type="submit"
-          className="ml-2 text-slate-500 hover:text-emerald-400 transition-colors"
+          className="ml-2 text-slate-500 hover:text-blue-400 transition-colors"
         >
           <ArrowUpRight className="h-4 w-4" />
         </button>

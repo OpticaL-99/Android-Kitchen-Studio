@@ -169,10 +169,10 @@ export const RomDashboard: React.FC<RomDashboardProps> = ({
   return (
     <div className="flex-1 overflow-y-auto bg-slate-900 p-6 space-y-6 text-slate-300 scrollbar-thin scrollbar-thumb-slate-800">
       {/* Upper Pitch: Welcome block */}
-      <div className="rounded-xl border border-slate-800 bg-linear-to-r from-amber-950/20 to-slate-950 p-6 shadow-xs flex items-center justify-between">
+      <div className="rounded-xl border border-slate-800 bg-linear-to-r from-blue-950/20 to-slate-955 p-6 shadow-xs flex items-center justify-between">
         <div className="space-y-1 max-w-xl">
           <div className="flex items-center gap-2">
-            <span className="rounded bg-amber-500/15 border border-amber-500/20 px-2 py-0.5 text-[10px] font-mono uppercase text-amber-500">Android Build Utility</span>
+            <span className="rounded bg-blue-500/15 border border-blue-500/20 px-2 py-0.5 text-[10px] font-mono uppercase text-blue-400">Android Build Utility</span>
             <span className="text-slate-500 text-xs">Firmware Kitchen • Active Session</span>
           </div>
           <h2 className="font-sans text-xl font-bold tracking-tight text-white">Active Culinary Board</h2>
@@ -180,7 +180,7 @@ export const RomDashboard: React.FC<RomDashboardProps> = ({
             Welcome to the kitchen dashboard. The properties, system packages, and core structures configured below sync inside the **Project Tree** in real time. De-selecting applications deletes their nodes, while tweaking variables updates `build.prop` automatically.
           </p>
         </div>
-        <div className="hidden lg:flex items-center justify-center p-3 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 animate-pulse">
+        <div className="hidden lg:flex items-center justify-center p-3 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 animate-pulse">
           <Sparkle className="h-8 w-8" />
         </div>
       </div>
@@ -191,7 +191,7 @@ export const RomDashboard: React.FC<RomDashboardProps> = ({
         {/* Properties Tweaker Grid */}
         <div className="lg:col-span-2 rounded-xl border border-slate-800 bg-slate-950/50 p-5 space-y-4">
           <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
-            <Sliders className="h-5 w-5 text-amber-500" />
+            <Sliders className="h-5 w-5 text-blue-400" />
             <div>
               <h3 className="font-sans text-sm font-semibold text-slate-100">Visual `build.prop` Configurer</h3>
               <p className="text-[10px] text-slate-500">Modifies parameters inside root/system/build.prop</p>
@@ -209,7 +209,7 @@ export const RomDashboard: React.FC<RomDashboardProps> = ({
                   setBrand(e.target.value);
                   saveBuildProperties('ro.product.brand', e.target.value);
                 }}
-                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-amber-500"
+                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-blue-500"
               />
             </div>
 
@@ -223,7 +223,7 @@ export const RomDashboard: React.FC<RomDashboardProps> = ({
                   setModel(e.target.value);
                   saveBuildProperties('ro.product.model', e.target.value);
                 }}
-                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-amber-500"
+                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-blue-500"
               />
             </div>
 
@@ -237,7 +237,7 @@ export const RomDashboard: React.FC<RomDashboardProps> = ({
                   saveBuildProperties('ro.build.version.release', e.target.value);
                   saveBuildProperties('ro.build.version.sdk', e.target.value === '14' ? '34' : '33');
                 }}
-                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-amber-500"
+                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-blue-500"
               >
                 <option value="14">Android 14 (U / SDK 34)</option>
                 <option value="13">Android 13 (T / SDK 33)</option>
@@ -254,7 +254,7 @@ export const RomDashboard: React.FC<RomDashboardProps> = ({
                   setHeapsize(e.target.value);
                   saveBuildProperties('dalvik.vm.heapsize', e.target.value);
                 }}
-                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-amber-500"
+                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-blue-500"
               >
                 <option value="128m">128MB (Ultra Conservative)</option>
                 <option value="256m">256MB (Standard)</option>
@@ -267,7 +267,7 @@ export const RomDashboard: React.FC<RomDashboardProps> = ({
             <div className="sm:col-span-2 space-y-2 pt-2 border-t border-slate-900">
               <div className="flex justify-between items-center text-[10px] uppercase font-mono text-slate-400">
                 <span>Screen LCD Density (ro.sf.lcd_density)</span>
-                <span className="font-semibold text-amber-500">{density} DPI</span>
+                <span className="font-semibold text-blue-400">{density} DPI</span>
               </div>
               <input
                 type="range"
@@ -280,7 +280,7 @@ export const RomDashboard: React.FC<RomDashboardProps> = ({
                   setDensity(val);
                   saveBuildProperties('ro.sf.lcd_density', val.toString());
                 }}
-                className="w-full accent-amber-500 bg-slate-800 h-1 rounded-lg aparecer-slider"
+                className="w-full accent-blue-500 bg-slate-800 h-1 rounded-lg aparecer-slider"
               />
               <div className="flex justify-between text-[8px] text-slate-600 font-mono">
                 <span>160 DPI (mdpi)</span>
@@ -393,16 +393,16 @@ export const RomDashboard: React.FC<RomDashboardProps> = ({
           {/* Action 1: Extract/Unpack */}
           <button
             onClick={() => onCookAction('unpack')}
-            className="flex flex-col text-left rounded-lg bg-slate-900 border border-slate-800 p-3.5 hover:border-amber-500/40 hover:bg-slate-850 transition cursor-pointer"
+            className="flex flex-col text-left rounded-lg bg-slate-900 border border-slate-800 p-3.5 hover:border-blue-500/40 hover:bg-slate-850 transition cursor-pointer"
           >
             <div className="flex items-center gap-2 mb-2">
-              <Compass className="h-4 w-4 text-amber-500" />
+              <Compass className="h-4 w-4 text-blue-400" />
               <span className="text-xs font-semibold text-slate-200 font-sans">Unpack Firmware</span>
             </div>
             <p className="text-[10px] text-slate-400 flex-1 leading-normal mb-3">
               Unpack ROM image packages, extract the kernel boot.img configurations, and expand system partitions.
             </p>
-            <span className="self-end text-[9px] text-amber-400 font-mono flex items-center gap-1">
+            <span className="self-end text-[9px] text-blue-400 font-mono flex items-center gap-1">
               Run Script <Play className="h-2 w-2" />
             </span>
           </button>

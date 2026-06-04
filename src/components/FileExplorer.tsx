@@ -28,6 +28,7 @@ interface FileExplorerProps {
   selectedNodeId: string | null;
   expandedNodeIds: Set<string>;
   onSelectNode: (id: string) => void;
+  onDoubleClickNode?: (id: string) => void;
   onToggleExpand: (id: string) => void;
   onNewFileClick: () => void;
   onNewFolderClick: () => void;
@@ -42,6 +43,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   selectedNodeId,
   expandedNodeIds,
   onSelectNode,
+  onDoubleClickNode,
   onToggleExpand,
   onNewFileClick,
   onNewFolderClick,
@@ -76,9 +78,9 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   const getFileIcon = (node: FileNode) => {
     if (node.type === 'folder') {
       return expandedNodeIds.has(node.id) ? (
-        <FolderOpen className="h-4 w-4 text-amber-400 shrink-0" />
+        <FolderOpen className="h-4 w-4 text-blue-400 shrink-0" />
       ) : (
-        <Folder className="h-4 w-4 text-amber-500 shrink-0" />
+        <Folder className="h-4 w-4 text-blue-500 shrink-0" />
       );
     }
 
@@ -126,9 +128,10 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
         {nodeId !== 'root' && (
           <div
             onClick={() => onSelectNode(nodeId)}
+            onDoubleClick={() => onDoubleClickNode && onDoubleClickNode(nodeId)}
             className={`group flex items-center justify-between px-3 py-1.5 cursor-pointer text-xs select-none transition-all duration-150 ${
               isSelected 
-                ? 'bg-amber-500/15 border-l-2 border-amber-500 text-amber-300' 
+                ? 'bg-blue-500/10 border-l-2 border-blue-500 text-blue-400' 
                 : 'hover:bg-slate-800/50 text-slate-400 hover:text-slate-200'
             }`}
             style={{ paddingLeft: `${Math.max(12, level * 16)}px` }}
@@ -206,7 +209,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
           <button
             onClick={onNewFileClick}
             title="Create New File (in selected folder)"
-            className="flex h-7 w-7 items-center justify-center rounded bg-slate-850 border border-slate-800 text-slate-300 hover:text-amber-400 hover:border-amber-500/30 hover:bg-slate-800 transition-all cursor-pointer"
+            className="flex h-7 w-7 items-center justify-center rounded bg-slate-850 border border-slate-800 text-slate-300 hover:text-blue-400 hover:border-blue-500/30 hover:bg-slate-800 transition-all cursor-pointer"
           >
             <Plus className="h-4 w-4" />
           </button>
@@ -250,7 +253,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 
         <div className="flex gap-1.5">
           {onImportApk && (
-            <label className="flex h-7 px-2.5 items-center justify-center rounded bg-indigo-600 hover:bg-indigo-500 border border-indigo-500/30 text-white text-[10px] font-sans font-black uppercase tracking-wider transition-all cursor-pointer">
+            <label className="flex h-7 px-2.5 items-center justify-center rounded bg-blue-600 hover:bg-blue-500 border border-blue-500/30 text-white text-[10px] font-sans font-black uppercase tracking-wider transition-all cursor-pointer">
               <span>Import APK</span>
               <input
                 type="file"
@@ -291,7 +294,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       {/* Target prompt detailing relative landing spot */}
       <div className="bg-slate-900/30 px-3 py-2 border-b border-slate-900/80 text-[10px] font-mono text-slate-500 flex items-center justify-between shrink-0">
         <span className="truncate pr-1">Target folder:</span>
-        <span className="truncate max-w-[150px] font-semibold text-amber-500/90" title={targetInfo.path}>
+        <span className="truncate max-w-[150px] font-semibold text-blue-400" title={targetInfo.path}>
           {targetInfo.name}
         </span>
       </div>

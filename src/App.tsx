@@ -71,6 +71,9 @@ export default function App() {
   // 4b. Phase 3 Plugins architecture state
   const [plugins, setPlugins] = useState<ToolPlugin[]>(() => getInitialPlugins());
 
+  // 4c. Draggable Terminal Height State
+  const [terminalHeight, setTerminalHeight] = useState<number>(240);
+
   // 5. Scrolling Terminal line buffers state
   const [terminalLines, setTerminalLines] = useState<TerminalLine[]>([
     { text: '===================================================================', type: 'info', timestamp: getTimestamp() },
@@ -361,97 +364,107 @@ export default function App() {
     });
   }, []);
 
-  // Action: Navigates file selection. Double-clicks or clicks on file opens editor; clicks on folder expands/collapses
+  // Action: Single click selects and highlights folder or file node
   const handleSelectNode = useCallback((nodeId: string) => {
+    const node = tree[nodeId];
+    if (!node) return;
+    setSelectedNodeId(nodeId);
+    if (node.type === 'folder') {
+      handleToggleExpandFolder(nodeId);
+    }
+  }, [tree, handleToggleExpandFolder]);
+
+  // Action: Double-click expands folder or opens file in tabbed Monaco Editor
+  const handleDoubleClickNode = useCallback((nodeId: string) => {
     const node = tree[nodeId];
     if (!node) return;
 
     setSelectedNodeId(nodeId);
 
-    if (node.type === 'file') {
-      const openTabAndFocus = () => {
-        setOpenTabs(prev => {
-          if (prev.includes(nodeId)) return prev;
-          return [...prev, nodeId];
-        });
-        setActiveTabId(nodeId);
-        setActiveView('editor');
+    if (node.type === 'folder') {
+      handleToggleExpandFolder(nodeId);
+      return;
+    }
+
+    const openTabAndFocus = () => {
+      setOpenTabs(prev => {
+        if (prev.includes(nodeId)) return prev;
+        return [...prev, nodeId];
+      });
+      setActiveTabId(nodeId);
+      setActiveView('editor');
+    };
+
+    if (isBinaryFile(node.name)) {
+      const handleBinaryInit = () => {
+        setTree(prev => ({
+          ...prev,
+          [nodeId]: {
+            ...prev[nodeId],
+            content: '[BINARY_FILE_PLACEHOLDER]',
+          },
+        }));
+        addTerminalLine(`✔ Binary file recognized: ${node.name}. Opened inspector preview.`, 'success');
+        setTimeout(openTabAndFocus, 50);
       };
-
-      if (isBinaryFile(node.name)) {
-        const handleBinaryInit = () => {
-          setTree(prev => ({
-            ...prev,
-            [nodeId]: {
-              ...prev[nodeId],
-              content: '[BINARY_FILE_PLACEHOLDER]',
-            },
-          }));
-          addTerminalLine(`✔ Binary file recognized: ${node.name}. Opened inspector preview.`, 'success');
-          setTimeout(openTabAndFocus, 50);
-        };
-        
-        if (node.content === undefined) {
-          handleBinaryInit();
-        } else {
-          openTabAndFocus();
-        }
-        return;
-      }
-
+      
       if (node.content === undefined) {
-        addTerminalLine(`Loading physical file content: ${node.name}...`, 'info');
-
-        const handleFileContent = (content: string) => {
-          setTree(prev => ({
-            ...prev,
-            [nodeId]: {
-              ...prev[nodeId],
-              content,
-            },
-          }));
-          addTerminalLine(`File ${node.name} loaded successfully from physical workspace.`, 'success');
-          setTimeout(openTabAndFocus, 50);
-        };
-
-        if (isElectron && (window as any).electronAPI) {
-          (window as any).electronAPI.readFile(nodeId)
-            .then((res: any) => {
-              if (res && typeof res === 'object' && res.error) {
-                addTerminalLine(`Failed to load file ${node.name}: ${res.error}`, 'error');
-              } else if (res !== undefined) {
-                handleFileContent(res);
-              }
-            })
-            .catch((err: any) => {
-              addTerminalLine(`Failed to load file ${node.name} via IPC: ${err.message}`, 'error');
-            });
-        } else {
-          fetch('/api/workspace/get-file-content', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ fileId: nodeId }),
-          })
-          .then(res => res.json())
-         .then(data => {
-            if (data.success) {
-              handleFileContent(data.content);
-            } else {
-              addTerminalLine(`Failed to load file ${nodeId}: ${data.error}`, 'error');
-            }
-          })
-          .catch(err => {
-            addTerminalLine(`Failed to load file ${nodeId}: ${err.message}`, 'error');
-          });
-        }
+        handleBinaryInit();
       } else {
         openTabAndFocus();
       }
-    } else {
-      // Toggle expanded folders on clicking directories
-      handleToggleExpandFolder(nodeId);
+      return;
     }
-  }, [tree, handleToggleExpandFolder, addTerminalLine]);
+
+    if (node.content === undefined) {
+      addTerminalLine(`Loading physical file content: ${node.name}...`, 'info');
+
+      const handleFileContent = (content: string) => {
+        setTree(prev => ({
+          ...prev,
+          [nodeId]: {
+            ...prev[nodeId],
+            content,
+          },
+        }));
+        addTerminalLine(`File ${node.name} loaded successfully from physical workspace.`, 'success');
+        setTimeout(openTabAndFocus, 50);
+      };
+
+      if (isElectron && (window as any).electronAPI) {
+        (window as any).electronAPI.readFile(nodeId)
+          .then((res: any) => {
+            if (res && typeof res === 'object' && res.error) {
+              addTerminalLine(`Failed to load file ${node.name}: ${res.error}`, 'error');
+            } else if (res !== undefined) {
+              handleFileContent(res);
+            }
+          })
+          .catch((err: any) => {
+            addTerminalLine(`Failed to load file ${node.name} via IPC: ${err.message}`, 'error');
+          });
+      } else {
+        fetch('/api/workspace/get-file-content', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileId: nodeId }),
+        })
+        .then(res => res.json())
+        .then(data => {
+          if (data.success) {
+            handleFileContent(data.content);
+          } else {
+            addTerminalLine(`Failed to load file ${nodeId}: ${data.error}`, 'error');
+          }
+        })
+        .catch(err => {
+          addTerminalLine(`Failed to load file ${nodeId}: ${err.message}`, 'error');
+        });
+      }
+    } else {
+      openTabAndFocus();
+    }
+  }, [tree, handleToggleExpandFolder, addTerminalLine, isElectron]);
 
   // Action: Tabs index controllers
   const handleSelectTab = useCallback((id: string) => {
@@ -994,14 +1007,14 @@ export default function App() {
 
 
   return (
-    <div className="flex h-screen w-screen flex-col bg-slate-950 text-slate-100 overflow-hidden font-sans">
+    <div className="flex h-screen w-screen flex-col bg-[#2a2a2a] text-slate-100 overflow-hidden font-sans">
       
       {/* Top Application Ribbon Header */}
-      <header className="flex h-14 items-center justify-between border-b border-slate-800 bg-slate-900 px-6 shrink-0 select-none">
+      <header className="flex h-14 items-center justify-between border-b border-[#222222] bg-[#141414] px-6 shrink-0 select-none">
         
         {/* Brand Group */}
         <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-amber-500/10 border border-amber-500/25 p-1.5 text-amber-500">
+          <div className="rounded-lg bg-blue-500/10 border border-blue-500/20 p-1.5 text-blue-400 font-bold">
             <ChefHat className="h-5 w-5" />
           </div>
           <div className="flex flex-col">
@@ -1016,7 +1029,7 @@ export default function App() {
             onClick={() => setActiveView('dashboard')}
             className={`flex items-center gap-2 rounded px-3 py-1.5 text-xs font-semibold tracking-wide transition-all duration-150 cursor-pointer ${
               activeView === 'dashboard'
-                ? 'bg-amber-600 text-white shadow-xs'
+                ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
             }`}
           >
@@ -1035,7 +1048,7 @@ export default function App() {
             disabled={openTabs.length === 0}
             className={`flex items-center gap-2 rounded px-3 py-1.5 text-xs font-semibold tracking-wide transition-all duration-150 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
               activeView === 'editor'
-                ? 'bg-amber-600 text-white shadow-xs'
+                ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
             }`}
           >
@@ -1047,7 +1060,7 @@ export default function App() {
             onClick={() => setActiveView('plugins')}
             className={`flex items-center gap-2 rounded px-3 py-1.5 text-xs font-semibold tracking-wide transition-all duration-150 cursor-pointer ${
               activeView === 'plugins'
-                ? 'bg-amber-600 text-white shadow-xs'
+                ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
             }`}
           >
@@ -1059,7 +1072,7 @@ export default function App() {
             onClick={() => setActiveView('apktool')}
             className={`flex items-center gap-2 rounded px-3 py-1.5 text-xs font-semibold tracking-wide transition-all duration-150 cursor-pointer ${
               activeView === 'apktool'
-                ? 'bg-amber-600 text-white shadow-xs'
+                ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
             }`}
           >
@@ -1071,7 +1084,7 @@ export default function App() {
             onClick={() => setActiveView('magiskboot')}
             className={`flex items-center gap-2 rounded px-3 py-1.5 text-xs font-semibold tracking-wide transition-all duration-150 cursor-pointer ${
               activeView === 'magiskboot'
-                ? 'bg-amber-600 text-white shadow-xs'
+                ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
             }`}
           >
@@ -1102,12 +1115,13 @@ export default function App() {
       <div className="flex flex-1 min-h-0 w-full overflow-hidden">
         
         {/* Left Explorer Drawer */}
-        <aside className="w-72 shrink-0 h-full">
+        <aside className="w-72 shrink-0 h-full border-r border-[#222222] bg-[#141414]">
           <FileExplorer
             tree={tree}
             selectedNodeId={selectedNodeId}
             expandedNodeIds={expandedNodeIds}
             onSelectNode={handleSelectNode}
+            onDoubleClickNode={handleDoubleClickNode}
             onToggleExpand={handleToggleExpandFolder}
             onNewFileClick={triggerNewFileModal}
             onNewFolderClick={triggerNewFolderModal}
@@ -1119,7 +1133,7 @@ export default function App() {
         </aside>
 
         {/* Real Central View Port with Bottom Console Split */}
-        <main className="flex-1 max-w-full flex flex-col min-h-0 h-full bg-slate-900 border-l border-slate-800">
+        <main className="flex-1 max-w-full flex flex-col min-h-0 h-full bg-[#1e1e1e] border-l border-[#222222]">
           
           {/* Main Stage Panel (Dashboard, Code Editor, or Plugins Panel) */}
           <div className="flex-1 min-h-0 relative flex flex-col">
@@ -1204,7 +1218,26 @@ export default function App() {
           </div>
 
           {/* Bottom Terminal Section */}
-          <div className="h-64 shrink-0 border-t border-slate-800">
+          <div
+            className="h-1 bg-[#232323] hover:bg-blue-500/80 cursor-ns-resize transition-colors w-full select-none shrink-0"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              const startY = e.clientY;
+              const startHeight = terminalHeight;
+              const handleMouseMove = (moveEvent: MouseEvent) => {
+                const deltaY = moveEvent.clientY - startY;
+                const newHeight = Math.max(100, Math.min(600, startHeight - deltaY));
+                setTerminalHeight(newHeight);
+              };
+              const handleMouseUp = () => {
+                window.removeEventListener('mousemove', handleMouseMove);
+                window.removeEventListener('mouseup', handleMouseUp);
+              };
+              window.addEventListener('mousemove', handleMouseMove);
+              window.addEventListener('mouseup', handleMouseUp);
+            }}
+          />
+          <div style={{ height: `${terminalHeight}px` }} className="shrink-0 flex flex-col min-h-0 border-t border-[#2a2a2a]">
             <ConsoleTerminal
               lines={terminalLines}
               onAddLine={addTerminalLine}

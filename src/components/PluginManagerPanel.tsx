@@ -374,14 +374,14 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
     <div className="flex-1 overflow-y-auto bg-slate-900 p-6 space-y-6 text-slate-300 scrollbar-thin scrollbar-thumb-slate-800">
       
       {/* Plugin Framework Welcome Heading */}
-      <div className="rounded-xl border border-slate-800 bg-linear-to-r from-amber-950/10 to-slate-955 p-6 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="rounded-xl border border-slate-800 bg-linear-to-r from-blue-950/10 to-slate-955 p-6 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="space-y-1 max-w-xl">
           <div className="flex items-center gap-2">
-            <span className="rounded bg-amber-500/15 border border-amber-500/20 px-2 py-0.5 text-[10px] font-mono uppercase text-amber-500">Service Core loaded</span>
+            <span className="rounded bg-blue-500/15 border border-blue-500/20 px-2 py-0.5 text-[10px] font-mono uppercase text-blue-400">Service Core loaded</span>
             <span className="text-slate-500 text-xs">Phase 4 Full Integration</span>
           </div>
           <h2 className="font-sans text-xl font-bold tracking-tight text-white flex items-center gap-2">
-            <Puzzle className="h-5 w-5 text-amber-500" />
+            <Puzzle className="h-5 w-5 text-blue-400" />
             Kitchen Plugin Manager
           </h2>
           <p className="text-slate-400 text-xs leading-relaxed">
@@ -391,7 +391,7 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
         
         <button
           onClick={() => setShowRegisterForm(!showRegisterForm)}
-          className="shrink-0 flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-500 shadow-sm shadow-indigo-950 transition-all cursor-pointer"
+          className="shrink-0 flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-500 shadow-sm shadow-indigo-950 transition-all cursor-pointer"
         >
           <Plus className="h-4 w-4" />
           {showRegisterForm ? 'Cancel Registration' : 'Register Custom Plugin'}
@@ -400,10 +400,10 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
 
       {/* Trigger: Register Custom Plugin Form */}
       {showRegisterForm && (
-        <form onSubmit={handleRegisterSubmit} className="rounded-xl border border-amber-500/30 bg-slate-950/80 p-5 space-y-4 animate-in slide-in-from-top-4 duration-200">
+        <form onSubmit={handleRegisterSubmit} className="rounded-xl border border-blue-500/30 bg-slate-950/80 p-5 space-y-4 animate-in slide-in-from-top-4 duration-200">
           <div className="border-b border-slate-800 pb-2 flex justify-between items-center">
             <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-1.5 font-sans">
-              <Cpu className="h-4 w-4 text-amber-500" />
+              <Cpu className="h-4 w-4 text-blue-400" />
               Custom Plugin Prototyper
             </h3>
             <span className="text-[9px] font-mono text-slate-500 uppercase">SPEC v1.0 SCHEMAS</span>
@@ -417,7 +417,7 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
                 placeholder="e.g. system-compiler-v2"
                 value={customId}
                 onChange={(e) => setCustomId(e.target.value)}
-                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-200 outline-hidden focus:border-amber-500"
+                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-200 outline-hidden focus:border-blue-500"
                 required
               />
             </div>
@@ -429,7 +429,7 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
                 placeholder="e.g. Advanced OTA Synthesizer"
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
-                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-sans text-xs text-slate-200 outline-hidden focus:border-amber-500"
+                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-sans text-xs text-slate-200 outline-hidden focus:border-blue-500"
                 required
               />
             </div>
@@ -441,7 +441,7 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
                 placeholder="e.g. AndroidDevCore Team"
                 value={customAuthor}
                 onChange={(e) => setCustomAuthor(e.target.value)}
-                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 outline-hidden focus:border-amber-500"
+                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 outline-hidden focus:border-blue-500"
               />
             </div>
 
@@ -452,7 +452,7 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
                 placeholder="1.0.0"
                 value={customVersion}
                 onChange={(e) => setCustomVersion(e.target.value)}
-                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-200 outline-hidden focus:border-amber-500"
+                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-200 outline-hidden focus:border-blue-500"
               />
             </div>
 
@@ -461,7 +461,7 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
               <select
                 value={customType}
                 onChange={(e) => setCustomType(e.target.value as ToolPlugin['toolType'])}
-                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-200 outline-hidden focus:border-amber-500"
+                className="w-full rounded border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-200 outline-hidden focus:border-blue-500"
               >
                 <option value="ApkTool">ApkToolService Contract</option>
                 <option value="BootImage">BootImageService Contract</option>
@@ -501,7 +501,7 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
             </button>
             <button
               type="submit"
-              className="rounded bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 pointer-events-auto"
+              className="rounded bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 pointer-events-auto"
             >
               Approve Registration
             </button>
@@ -519,7 +519,7 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
               onClick={() => setSelectedPluginId(plugin.metadata.id)}
               className={`group flex flex-col justify-between rounded-xl border p-5 transition-all duration-200 hover:translate-y-[-2px] relative cursor-pointer ${
                 isSelected 
-                  ? 'bg-slate-950 border-amber-500/80 shadow-md shadow-amber-950/20' 
+                  ? 'bg-slate-950 border-blue-500/80 shadow-md shadow-blue-950/20' 
                   : 'bg-slate-950/45 border-slate-800 hover:border-slate-700 hover:bg-slate-950/80 shadow-sm'
               }`}
             >
@@ -530,7 +530,7 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
                     <span className={`inline-block rounded px-2 py-0.5 text-[9px] font-mono font-semibold uppercase ${getServiceBadgeColor(plugin.toolType)}`}>
                       {plugin.toolType}Service
                     </span>
-                    <h3 className="font-sans text-xs font-bold text-slate-100 group-hover:text-amber-500 transition-colors">
+                    <h3 className="font-sans text-xs font-bold text-slate-100 group-hover:text-blue-400 transition-colors">
                       {plugin.metadata.name}
                     </h3>
                   </div>
@@ -583,7 +583,7 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
                   }}
                   className={`flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 text-[10px] font-mono font-semibold text-slate-300 transition-all ${
                     plugin.status === 'active' 
-                      ? 'hover:bg-amber-600/20 hover:text-amber-400 cursor-pointer border border-amber-500/20' 
+                      ? 'hover:bg-blue-600/20 hover:text-blue-400 cursor-pointer border border-blue-500/20' 
                       : 'opacity-40 cursor-not-allowed border border-transparent'
                   }`}
                 >
@@ -598,10 +598,10 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
 
       {/* APKTool Interactive Control Room Dashboard */}
       {isApkToolSelected && selectedPlugin?.status === 'active' && (
-        <div className="rounded-xl border border-amber-500/30 bg-slate-950 p-5 space-y-4 animate-in fade-in duration-200">
+        <div className="rounded-xl border border-blue-500/30 bg-slate-950 p-5 space-y-4 animate-in fade-in duration-200">
           <div className="flex items-center justify-between border-b border-slate-850 pb-3">
             <div className="flex items-center gap-2">
-              <span className="rounded-full bg-amber-500/10 p-1.5 text-amber-500">
+              <span className="rounded-full bg-blue-500/10 p-1.5 text-blue-500">
                 <Cpu className="h-5 w-5" />
               </span>
               <div>
@@ -651,7 +651,7 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
                     <Check className="h-4 w-4" /> Ready (v2.9.3)
                   </div>
                 ) : (
-                  <div className="text-sm font-bold text-amber-500 flex items-center gap-1">
+                  <div className="text-sm font-bold text-blue-405 flex items-center gap-1" style={{ color: '#3b82f6' }}>
                     <AlertCircle className="h-4 w-4" /> Missing Jar
                   </div>
                 )}
@@ -670,7 +670,7 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
                     <Check className="h-4 w-4" /> Loaded (12 KB)
                   </div>
                 ) : (
-                  <div className="text-sm font-bold text-amber-500 flex items-center gap-1">
+                  <div className="text-sm font-bold text-blue-405 flex items-center gap-1" style={{ color: '#3b82f6' }}>
                     <AlertCircle className="h-4 w-4" /> Missing APK
                   </div>
                 )}
@@ -726,12 +726,12 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
             
             {/* Step 1: Setup Environment */}
             <button
-              type="button"
+               type="button"
               onClick={handleSetupEnvironment}
               disabled={isSettingUp || isDecompiling || isRebuilding}
               className="flex items-center gap-2 rounded px-4 py-2 text-xs font-semibold tracking-wider text-slate-200 bg-slate-800 border border-slate-700 hover:bg-slate-750 transition-all cursor-pointer disabled:opacity-40"
             >
-              <Download className={`h-4.5 w-4.5 text-amber-500 ${isSettingUp ? 'animate-bounce' : ''}`} />
+              <Download className={`h-4.5 w-4.5 text-blue-400 ${isSettingUp ? 'animate-bounce' : ''}`} />
               {isSettingUp ? 'Deploying Binaries...' : '1. Setup Environment'}
             </button>
 
@@ -740,7 +740,7 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
               type="button"
               onClick={handleDecompileApk}
               disabled={isSettingUp || isDecompiling || isRebuilding || !apktoolStatus?.apktoolJarExists || !apktoolStatus?.sampleApkExists}
-              className="flex items-center gap-2 rounded px-4 py-2 text-xs font-semibold tracking-wider text-white bg-amber-600 hover:bg-amber-500 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              className="flex items-center gap-2 rounded px-4 py-2 text-xs font-semibold tracking-wider text-white bg-blue-600 hover:bg-blue-500 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <FileCode className={`h-4.5 w-4.5 ${isDecompiling ? 'animate-spin' : ''}`} />
               {isDecompiling ? 'Decompiling binary XML...' : '2. Decode Sample APK'}
@@ -752,7 +752,7 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
               <select
                 value={selectedDecompileFolder}
                 onChange={(e) => setSelectedDecompileFolder(e.target.value)}
-                className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 flex items-center font-mono text-xs text-slate-100 outline-none focus:border-amber-500"
+                className="w-full rounded border border-slate-705 bg-slate-900 px-2 py-1 flex items-center font-mono text-xs text-slate-100 outline-none focus:border-blue-500"
               >
                 <option value="workspace/decompiled_apk">sample.apk (workspace/decompiled_apk)</option>
                 {Object.values(tree)
@@ -788,7 +788,7 @@ export const PluginManagerPanel: React.FC<PluginManagerPanelProps> = ({
       <div className="rounded-xl border border-slate-800 bg-slate-950 p-5 space-y-3">
         <div className="flex items-center justify-between border-b border-slate-900 pb-2.5">
           <div className="flex items-center gap-2">
-            <Terminal className="h-4.5 w-4.5 text-amber-500" />
+            <Terminal className="h-4.5 w-4.5 text-blue-400" />
             <h3 className="font-sans text-xs font-semibold text-slate-200">
               {isApkToolSelected ? 'ApkTool Compiler Output Streams' : 'Contract Verification Playground'}
             </h3>
