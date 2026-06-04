@@ -33,14 +33,31 @@ interface CodeEditorProps {
 
 const isBinaryFile = (fileName: string): boolean => {
   const name = fileName.toLowerCase();
-  // Keep binary detection for boot.img, kernel, Image.gz, dtb, vbmeta, .so, .bin.
-  if (name === 'boot.img' || name === 'kernel' || name === 'image.gz' || name === 'dtb' || name === 'vbmeta' || name === 'vbmeta.img') {
-    return true;
+  // Return false (i.e. is text, editable) for files with text-based filesystems configurations
+  if (
+    name.endsWith('.prop') ||
+    name.endsWith('.rc') ||
+    name.endsWith('.xml') ||
+    name.endsWith('.yml') ||
+    name.endsWith('.yaml') ||
+    name.endsWith('.txt') ||
+    name.endsWith('.json') ||
+    name.endsWith('.cfg') ||
+    name.endsWith('.ini') ||
+    name.endsWith('.sh') ||
+    name.endsWith('.smali') ||
+    name.endsWith('.md') ||
+    name.endsWith('.contexts') ||
+    name.endsWith('.policy') ||
+    name.includes('fstab') ||
+    name === 'build.prop' ||
+    name === 'default.prop' ||
+    name === 'init.rc'
+  ) {
+    return false;
   }
-  if (name.endsWith('.img') || name.endsWith('.gz') || name.endsWith('.so') || name.endsWith('.bin') || name.endsWith('.dtb')) {
-    return true;
-  }
-  return false;
+  // All other formats (raw partition images, ELF binaries, APK archives, shared libraries) are read-only binary
+  return true;
 };
 
 export const CodeEditor: React.FC<CodeEditorProps> = ({

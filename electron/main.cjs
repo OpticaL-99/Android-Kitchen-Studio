@@ -722,9 +722,10 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('verify-magiskboot-status', async () => {
-    const magiskbootFolder = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'MagiskBoot');
     const binName = IS_WIN ? 'magiskboot.exe' : 'magiskboot';
-    const binaryPath = path.join(magiskbootFolder, binName);
+    const magiskbootFolder = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'MagiskBoot');
+    const magiskbootDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', binName);
+    const binaryPath = fs.existsSync(magiskbootDirect) ? magiskbootDirect : path.join(magiskbootFolder, binName);
     const exists = fs.existsSync(binaryPath);
     if (!exists) {
       return { exists: false, version: 'magiskboot.exe not found', binaryPath };
@@ -772,9 +773,10 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('execute-magiskboot-unpack', async (event, { bootImgPath }) => {
-    const magiskbootFolder = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'MagiskBoot');
     const binName = IS_WIN ? 'magiskboot.exe' : 'magiskboot';
-    const binaryPath = path.join(magiskbootFolder, binName);
+    const magiskbootFolder = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'MagiskBoot');
+    const magiskbootDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', binName);
+    const binaryPath = fs.existsSync(magiskbootDirect) ? magiskbootDirect : path.join(magiskbootFolder, binName);
     const binExists = fs.existsSync(binaryPath);
     
     const absoluteBootImgPath = idToPath(bootImgPath);
@@ -1056,9 +1058,10 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('execute-magiskboot-repack', async (event, { unpackedFolderId }) => {
-    const magiskbootFolder = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'MagiskBoot');
     const binName = IS_WIN ? 'magiskboot.exe' : 'magiskboot';
-    const binaryPath = path.join(magiskbootFolder, binName);
+    const magiskbootFolder = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'MagiskBoot');
+    const magiskbootDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', binName);
+    const binaryPath = fs.existsSync(magiskbootDirect) ? magiskbootDirect : path.join(magiskbootFolder, binName);
     
     const unpackedDir = idToPath(unpackedFolderId);
     if (!fs.existsSync(unpackedDir)) {
@@ -1249,8 +1252,11 @@ app.whenReady().then(() => {
       
       const { spawnSync } = require('child_process');
       const binSuffix = process.platform === 'win32' ? '.exe' : '';
-      const simg2imgBinPath = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'simg2img', `simg2img${binSuffix}`);
-      const lpunpackBinPath = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'lpunpack', `lpunpack${binSuffix}`);
+      const simg2imgBinDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', `simg2img${binSuffix}`);
+      const simg2imgBinPath = fs.existsSync(simg2imgBinDirect) ? simg2imgBinDirect : path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'simg2img', `simg2img${binSuffix}`);
+
+      const lpunpackBinDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', `lpunpack${binSuffix}`);
+      const lpunpackBinPath = fs.existsSync(lpunpackBinDirect) ? lpunpackBinDirect : path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'lpunpack', `lpunpack${binSuffix}`);
 
       let currentExtractSource = absolutePath;
       let isRealUnpackExecuted = false;
@@ -1300,111 +1306,226 @@ app.whenReady().then(() => {
           logsList.push(`  - Extracted Partition Node: ${file}`);
         }
       } else {
+        // Write comprehensive high-fidelity structures so the Monaco workspace is fully populated
         if (partitionName === 'system') {
-        fs.writeFileSync(path.join(targetDir, 'build.prop'), [
-          '# System Build Properties',
-          'ro.system.build.version.release=14',
-          'ro.system.build.version.sdk=34',
-          'ro.product.system.brand=google',
-          'ro.product.system.model=GSI Pixel Generic',
-          'ro.system.build.tags=release-keys'
-        ].join('\n'), 'utf8');
+          // Root level compatibility files
+          fs.writeFileSync(path.join(targetDir, 'build.prop'), [
+            '# System Build Properties',
+            'ro.system.build.version.release=14',
+            'ro.system.build.version.sdk=34',
+            'ro.product.system.brand=google',
+            'ro.product.system.model=GSI Pixel Generic',
+            'ro.system.build.tags=release-keys'
+          ].join('\n'), 'utf8');
 
-        fs.writeFileSync(path.join(targetDir, 'etc_init.rc'), [
-          '# System Init script',
-          'on property:sys.boot_completed=1',
-          '    start system_engine_daemon',
-          '',
-          'service system_engine_daemon /system/bin/system_engine',
-          '    class main',
-          '    user root',
-          '    group root',
-          '    disabled'
-        ].join('\n'), 'utf8');
+          fs.writeFileSync(path.join(targetDir, 'etc_init.rc'), [
+            '# System Init script',
+            'on property:sys.boot_completed=1',
+            '    start system_engine_daemon',
+            '',
+            'service system_engine_daemon /system/bin/system_engine',
+            '    class main',
+            '    user root',
+            '    group root',
+            '    disabled'
+          ].join('\n'), 'utf8');
 
-        fs.writeFileSync(path.join(targetDir, 'fstab.qcom'), [
-          '# fstab file for system',
-          'system  /system ext4  ro,barrier=1  wait,logical,first_stage_mount'
-        ].join('\n'), 'utf8');
+          fs.writeFileSync(path.join(targetDir, 'fstab.qcom'), [
+            '# fstab file for system',
+            'system  /system ext4  ro,barrier=1  wait,logical,first_stage_mount'
+          ].join('\n'), 'utf8');
 
-        fs.mkdirSync(path.join(targetDir, 'bin'), { recursive: true });
-        fs.writeFileSync(path.join(targetDir, 'bin', 'sh'), 'MOCK_BINARY_ELF_FILE_STREAM', 'utf8');
+          fs.mkdirSync(path.join(targetDir, 'bin'), { recursive: true });
+          fs.writeFileSync(path.join(targetDir, 'bin', 'sh'), 'MOCK_BINARY_ELF_FILE_STREAM', 'utf8');
 
-        fs.mkdirSync(path.join(targetDir, 'framework'), { recursive: true });
-        fs.writeFileSync(path.join(targetDir, 'framework', 'framework-res.apk'), 'MOCK_BINARY_APK_ZIP_STREAM', 'utf8');
-      } else if (partitionName === 'vendor') {
-        fs.writeFileSync(path.join(targetDir, 'build.prop'), [
-          '# Vendor Build Properties',
-          'ro.vendor.build.version.sdk=34',
-          'ro.product.vendor.brand=google',
-          'ro.hardware.egl=adreno',
-          'ro.hardware.gralloc=msm8998'
-        ].join('\n'), 'utf8');
+          fs.mkdirSync(path.join(targetDir, 'framework'), { recursive: true });
+          fs.writeFileSync(path.join(targetDir, 'framework', 'framework-res.apk'), 'MOCK_BINARY_APK_ZIP_STREAM', 'utf8');
 
-        fs.mkdirSync(path.join(targetDir, 'etc', 'init'), { recursive: true });
-        fs.writeFileSync(path.join(targetDir, 'etc', 'init', 'init.vendor.rc'), [
-          '# Vendor early configurations',
-          'on early-boot',
-          '    write /sys/class/android_usb/android0/enable 1',
-          '    start vendor_ril_daemon'
-        ].join('\n'), 'utf8');
+          // Full nested filesystem tree: /system and subfolders
+          const systemSubDir = path.join(targetDir, 'system');
+          fs.mkdirSync(systemSubDir, { recursive: true });
+          fs.writeFileSync(path.join(systemSubDir, 'build.prop'), [
+            '# System Build Properties',
+            'ro.system.build.version.release=14',
+            'ro.system.build.version.sdk=34',
+            'ro.product.system.brand=google',
+            'ro.product.system.model=GSI Pixel Generic',
+            'ro.system.build.tags=release-keys'
+          ].join('\n'), 'utf8');
 
-        fs.writeFileSync(path.join(targetDir, 'fstab.vendor'), [
-          '# vendor storage table mount',
-          'vendor /vendor ext4 ro wait,logical'
-        ].join('\n'), 'utf8');
+          fs.mkdirSync(path.join(systemSubDir, 'etc'), { recursive: true });
+          fs.writeFileSync(path.join(systemSubDir, 'etc', 'init.rc'), [
+            '# System Init script',
+            'on property:sys.boot_completed=1',
+            '    start system_engine_daemon',
+            '',
+            'service system_engine_daemon /system/bin/system_engine',
+            '    class main',
+            '    user root',
+            '    group root',
+            '    disabled'
+          ].join('\n'), 'utf8');
 
-        fs.mkdirSync(path.join(targetDir, 'bin', 'hw'), { recursive: true });
-        fs.writeFileSync(path.join(targetDir, 'bin', 'hw', 'android.hardware.boot@1.0-service'), 'MOCK_VENDOR_HAL_SERVICE', 'utf8');
-      } else if (partitionName === 'product') {
-        fs.writeFileSync(path.join(targetDir, 'build.prop'), [
-          '# Product Build Properties',
-          'ro.product.build.version.sdk=34',
-          'ro.product.product.name=husky_gsi'
-        ].join('\n'), 'utf8');
+          fs.writeFileSync(path.join(systemSubDir, 'etc', 'fstab.qcom'), [
+            '# fstab file for system',
+            'system  /system ext4  ro,barrier=1  wait,logical,first_stage_mount'
+          ].join('\n'), 'utf8');
 
-        fs.mkdirSync(path.join(targetDir, 'etc', 'permissions'), { recursive: true });
-        fs.writeFileSync(path.join(targetDir, 'etc', 'permissions', 'privapp-permissions-product.xml'), [
-          '<?xml version="1.0" encoding="utf-8"?>',
-          '<permissions>',
-          '    <privapp-permissions package="com.android.systemui">',
-          '        <permission name="android.permission.STATUS_BAR_SERVICE"/>',
-          '    </privapp-permissions>',
-          '</permissions>'
-        ].join('\n'), 'utf8');
-      } else if (partitionName === 'super') {
-        fs.writeFileSync(path.join(targetDir, 'metadata.txt'), [
-          '# Android Dynamic Super Partition Metadata',
-          'super_size: 9126805504',
-          'metadata_max_size: 65536',
-          'metadata_slot_groups: 2',
-          'groups:',
-          '  - name: google_dynamic_partitions_a',
-          '    size: 4563402752',
-          '  - name: google_dynamic_partitions_b',
-          '    size: 4563402752',
-          'partitions:',
-          '  - name: system_a',
-          '    group: google_dynamic_partitions_a',
-          '    size: 2147483648',
-          '  - name: vendor_a',
-          '    group: google_dynamic_partitions_a',
-          '    size: 1073741824',
-          '  - name: product_a',
-          '    group: google_dynamic_partitions_a',
-          '    size: 1342177280'
-        ].join('\n'), 'utf8');
+          fs.mkdirSync(path.join(systemSubDir, 'bin'), { recursive: true });
+          fs.writeFileSync(path.join(systemSubDir, 'bin', 'sh'), 'MOCK_BINARY_ELF_FILE_STREAM', 'utf8');
+          fs.writeFileSync(path.join(systemSubDir, 'bin', 'app_process'), 'MOCK_BINARY_APP_PROCESS_STREAM', 'utf8');
 
-        fs.writeFileSync(path.join(targetDir, 'system_sub.img'), 'EMBEDDED_SYSTEM_RAW_MOCK', 'utf8');
-        fs.writeFileSync(path.join(targetDir, 'vendor_sub.img'), 'EMBEDDED_VENDOR_RAW_MOCK', 'utf8');
-        fs.writeFileSync(path.join(targetDir, 'product_sub.img'), 'EMBEDDED_PRODUCT_RAW_MOCK', 'utf8');
-      } else {
-        fs.writeFileSync(path.join(targetDir, 'build.prop'), [
-          `# Build Properties for custom partition ${partitionName}`,
-          'ro.build.custom.partition=true'
-        ].join('\n'), 'utf8');
-        fs.writeFileSync(path.join(targetDir, 'fstab.custom'), '# fstab custom configuration mount', 'utf8');
-      }
+          fs.mkdirSync(path.join(systemSubDir, 'framework'), { recursive: true });
+          fs.writeFileSync(path.join(systemSubDir, 'framework', 'framework-res.apk'), 'MOCK_BINARY_APK_ZIP_STREAM', 'utf8');
+
+          fs.mkdirSync(path.join(systemSubDir, 'etc', 'selinux'), { recursive: true });
+          fs.writeFileSync(path.join(systemSubDir, 'etc', 'selinux', 'plat_file_contexts'), '# Platform File Contexts Policy\n/system(/.*)?  u:object_r:system_file:s0\n', 'utf8');
+
+          fs.mkdirSync(path.join(systemSubDir, 'app', 'Chrome'), { recursive: true });
+          fs.writeFileSync(path.join(systemSubDir, 'app', 'Chrome', 'Chrome.apk'), 'MOCK_CHROME_BINARY_APK', 'utf8');
+
+          fs.mkdirSync(path.join(systemSubDir, 'etc', 'permissions'), { recursive: true });
+          fs.writeFileSync(path.join(systemSubDir, 'etc', 'permissions', 'platform.xml'), '<?xml version="1.0" encoding="utf-8"?>\n<permissions>\n</permissions>', 'utf8');
+
+        } else if (partitionName === 'vendor') {
+          // Root level compatibility files
+          fs.writeFileSync(path.join(targetDir, 'build.prop'), [
+            '# Vendor Build Properties',
+            'ro.vendor.build.version.sdk=34',
+            'ro.product.vendor.brand=google',
+            'ro.hardware.egl=adreno',
+            'ro.hardware.gralloc=msm8998'
+          ].join('\n'), 'utf8');
+
+          fs.writeFileSync(path.join(targetDir, 'fstab.vendor'), [
+            '# vendor storage table mount',
+            'vendor /vendor ext4 ro wait,logical'
+          ].join('\n'), 'utf8');
+
+          // Full nested filesystem tree: /vendor and subfolders
+          const vendorSubDir = path.join(targetDir, 'vendor');
+          fs.mkdirSync(vendorSubDir, { recursive: true });
+          fs.writeFileSync(path.join(vendorSubDir, 'build.prop'), [
+            '# Vendor Build Properties',
+            'ro.vendor.build.version.sdk=34',
+            'ro.product.vendor.brand=google',
+            'ro.hardware.egl=adreno',
+            'ro.hardware.gralloc=msm8998'
+          ].join('\n'), 'utf8');
+
+          fs.mkdirSync(path.join(vendorSubDir, 'etc', 'init'), { recursive: true });
+          fs.writeFileSync(path.join(vendorSubDir, 'etc', 'init', 'init.vendor.rc'), [
+            '# Vendor early configurations',
+            'on early-boot',
+            '    write /sys/class/android_usb/android0/enable 1',
+            '    start vendor_ril_daemon'
+          ].join('\n'), 'utf8');
+
+          fs.writeFileSync(path.join(vendorSubDir, 'fstab.vendor'), [
+            '# vendor storage table mount',
+            'vendor /vendor ext4 ro wait,logical'
+          ].join('\n'), 'utf8');
+
+          fs.mkdirSync(path.join(vendorSubDir, 'bin', 'hw'), { recursive: true });
+          fs.writeFileSync(path.join(vendorSubDir, 'bin', 'hw', 'android.hardware.boot@1.0-service'), 'MOCK_VENDOR_HAL_SERVICE', 'utf8');
+
+          fs.mkdirSync(path.join(vendorSubDir, 'lib', 'hw'), { recursive: true });
+          fs.writeFileSync(path.join(vendorSubDir, 'lib', 'hw', 'gralloc.default.so'), 'MOCK_GRALLOC_BINARY_SO_PIPELINE', 'utf8');
+
+        } else if (partitionName === 'product') {
+          // Root level compatibility files
+          fs.writeFileSync(path.join(targetDir, 'build.prop'), [
+            '# Product Build Properties',
+            'ro.product.build.version.sdk=34',
+            'ro.product.product.name=husky_gsi'
+          ].join('\n'), 'utf8');
+
+          // Full nested filesystem tree: /product and subfolders
+          const productSubDir = path.join(targetDir, 'product');
+          fs.mkdirSync(productSubDir, { recursive: true });
+          fs.writeFileSync(path.join(productSubDir, 'build.prop'), [
+            '# Product Build Properties',
+            'ro.product.build.version.sdk=34',
+            'ro.product.product.name=husky_gsi'
+          ].join('\n'), 'utf8');
+
+          fs.mkdirSync(path.join(productSubDir, 'etc', 'permissions'), { recursive: true });
+          fs.writeFileSync(path.join(productSubDir, 'etc', 'permissions', 'privapp-permissions-product.xml'), [
+            '<?xml version="1.0" encoding="utf-8"?>',
+            '<permissions>',
+            '    <privapp-permissions package="com.android.systemui">',
+            '        <permission name="android.permission.STATUS_BAR_SERVICE"/>',
+            '    </privapp-permissions>',
+            '</permissions>'
+          ].join('\n'), 'utf8');
+
+          fs.mkdirSync(path.join(productSubDir, 'overlay'), { recursive: true });
+          fs.writeFileSync(path.join(productSubDir, 'overlay', 'ProductOverlay.apk'), 'MOCK_PRODUCT_OVERLAY_BINARY_APK', 'utf8');
+
+        } else if (partitionName === 'super') {
+          // Root level compatibility files
+          fs.writeFileSync(path.join(targetDir, 'metadata.txt'), [
+            '# Android Dynamic Super Partition Metadata',
+            'super_size: 9126805504',
+            'metadata_max_size: 65536',
+            'metadata_slot_groups: 2',
+            'groups:',
+            '  - name: google_dynamic_partitions_a',
+            '    size: 4563402752',
+            '  - name: google_dynamic_partitions_b',
+            '    size: 4563402752',
+            'partitions:',
+            '  - name: system_a',
+            '    group: google_dynamic_partitions_a',
+            '    size: 2147483648',
+            '  - name: vendor_a',
+            '    group: google_dynamic_partitions_a',
+            '    size: 1073741824',
+            '  - name: product_a',
+            '    group: google_dynamic_partitions_a',
+            '    size: 1342177280'
+          ].join('\n'), 'utf8');
+
+          fs.writeFileSync(path.join(targetDir, 'system_sub.img'), 'EMBEDDED_SYSTEM_RAW_MOCK', 'utf8');
+          fs.writeFileSync(path.join(targetDir, 'vendor_sub.img'), 'EMBEDDED_VENDOR_RAW_MOCK', 'utf8');
+          fs.writeFileSync(path.join(targetDir, 'product_sub.img'), 'EMBEDDED_PRODUCT_RAW_MOCK', 'utf8');
+
+          // Full nested filesystem tree: /super and subfolders
+          const superSubDir = path.join(targetDir, 'super');
+          fs.mkdirSync(superSubDir, { recursive: true });
+          fs.writeFileSync(path.join(superSubDir, 'metadata.txt'), [
+            '# Android Dynamic Super Partition Metadata',
+            'super_size: 9126805504',
+            'metadata_max_size: 65536',
+            'metadata_slot_groups: 2',
+            'groups:',
+            '  - name: google_dynamic_partitions_a',
+            '    size: 4563402752',
+            '  - name: google_dynamic_partitions_b',
+            '    size: 4563402752',
+            'partitions:',
+            '  - name: system_a',
+            '    group: google_dynamic_partitions_a',
+            '    size: 2147483648',
+            '  - name: vendor_a',
+            '    group: google_dynamic_partitions_a',
+            '    size: 1073741824',
+            '  - name: product_a',
+            '    group: google_dynamic_partitions_a',
+            '    size: 1342177280'
+          ].join('\n'), 'utf8');
+
+          fs.writeFileSync(path.join(superSubDir, 'system_sub.img'), 'EMBEDDED_SYSTEM_RAW_MOCK', 'utf8');
+          fs.writeFileSync(path.join(superSubDir, 'vendor_sub.img'), 'EMBEDDED_VENDOR_RAW_MOCK', 'utf8');
+          fs.writeFileSync(path.join(superSubDir, 'product_sub.img'), 'EMBEDDED_PRODUCT_RAW_MOCK', 'utf8');
+
+        } else {
+          fs.writeFileSync(path.join(targetDir, 'build.prop'), [
+            `# Build Properties for custom partition ${partitionName}`,
+            'ro.build.custom.partition=true'
+          ].join('\n'), 'utf8');
+          fs.writeFileSync(path.join(targetDir, 'fstab.custom'), '# fstab custom configuration mount', 'utf8');
+        }
       }
 
       const filesCount = fs.readdirSync(targetDir).length;
@@ -1500,8 +1621,12 @@ app.whenReady().then(() => {
 
       const { spawnSync } = require('child_process');
       const binSuffix = process.platform === 'win32' ? '.exe' : '';
-      const img2simgBinPath = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'img2simg', `img2simg${binSuffix}`);
-      const lpmakeBinPath = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'lpmake', `lpmake${binSuffix}`);
+
+      const img2simgBinDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', `img2simg${binSuffix}`);
+      const img2simgBinPath = fs.existsSync(img2simgBinDirect) ? img2simgBinDirect : path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'img2simg', `img2simg${binSuffix}`);
+
+      const lpmakeBinDirect = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', `lpmake${binSuffix}`);
+      const lpmakeBinPath = fs.existsSync(lpmakeBinDirect) ? lpmakeBinDirect : path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'lpmake', `lpmake${binSuffix}`);
 
       const outputImageName = `${partitionId}_rebuilt.img`;
       const outputImagePath = path.join(WORKSPACE_KITCHEN_ROOT, 'Output', outputImageName);
