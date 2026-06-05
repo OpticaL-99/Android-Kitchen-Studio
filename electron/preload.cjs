@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('magiskboot-log', handler);
   },
   loadPartition: (filePath) => ipcRenderer.invoke('load-partition', filePath),
+  unpackPartition: (partitionImg) => ipcRenderer.invoke('unpack-partition', { partitionImg }),
   readPartitionFile: (fileId) => ipcRenderer.invoke('read-partition-file', fileId),
   savePartitionFile: (fileId, content) => ipcRenderer.invoke('save-partition-file', { fileId, content }),
   repackPartition: (partitionId) => ipcRenderer.invoke('repack-partition', partitionId),

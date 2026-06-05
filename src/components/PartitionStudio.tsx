@@ -189,11 +189,11 @@ export const PartitionStudio: React.FC<PartitionStudioProps> = ({
 
     try {
       let result;
-      if (isElectron && electronAPI && electronAPI.loadPartition) {
-        result = await electronAPI.loadPartition(finalPath);
+      if (isElectron && electronAPI && electronAPI.unpackPartition) {
+        result = await electronAPI.unpackPartition(finalPath);
       } else {
         // Fallback Web API
-        const res = await fetch('/api/partition/load', {
+        const res = await fetch('/api/partition/unpack', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ filePath: finalPath })
