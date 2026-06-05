@@ -1641,9 +1641,21 @@ async function startServer() {
       logsList.push(`[INFO] Initiating Partition Unpack for: ${fileName}`);
       logsList.push(`[INFO] Target output workspace: ${targetDir}`);
 
+      const cygwinDllPath = path.join(TOOL_DIR, 'cygwin1.dll');
+      if (process.platform === 'win32' && !fs.existsSync(cygwinDllPath)) {
+        logsList.push(`[WARN] cygwin1.dll was NOT found in the Tools directory (${TOOL_DIR}). Executive GSI binary tools may fail to run on Windows without it.`);
+      }
+
       const { spawnSync } = require('child_process');
       const simg2imgBinPath = resolveBinaryPath(SIMG2IMG);
       const lpunpackBinPath = resolveBinaryPath(LPUNPACK);
+
+      if (!fs.existsSync(simg2imgBinPath)) {
+        logsList.push(`[WARN] simg2img.exe binary not found at: ${simg2imgBinPath}. Sandbox simulation fallback will be active for sparse image conversion.`);
+      }
+      if (!fs.existsSync(lpunpackBinPath)) {
+        logsList.push(`[WARN] lpunpack.exe binary not found at: ${lpunpackBinPath}. Sandbox simulation fallback will be active for filesystem extraction.`);
+      }
 
       let currentExtractSource = absolutePath;
       let isRealUnpackExecuted = false;
@@ -1891,9 +1903,21 @@ async function startServer() {
       logsList.push(`[SUCCESS] Backup compiled and validated successfully.`);
 
       // 2. Perform compiling/repack checks & operations
+      const cygwinDllPath = path.join(TOOL_DIR, 'cygwin1.dll');
+      if (process.platform === 'win32' && !fs.existsSync(cygwinDllPath)) {
+        logsList.push(`[WARN] cygwin1.dll was NOT found in the Tools directory (${TOOL_DIR}). Rebuilding and sparse packing may fail on Windows without it.`);
+      }
+
       const { spawnSync } = require('child_process');
       const img2simgBinPath = resolveBinaryPath(IMG2SIMG);
       const lpmakeBinPath = resolveBinaryPath(LPMake);
+
+      if (!fs.existsSync(img2simgBinPath)) {
+        logsList.push(`[WARN] img2simg.exe binary not found at: ${img2simgBinPath}. Rebuilding will use simulation fallback.`);
+      }
+      if (!fs.existsSync(lpmakeBinPath)) {
+        logsList.push(`[WARN] lpmake.exe binary not found at: ${lpmakeBinPath}. Rebuilding will use simulation fallback.`);
+      }
 
       const outputImageName = `${partitionId}_rebuilt.img`;
       const outputImagePath = path.join(WORKSPACE_KITCHEN_ROOT, 'Output', outputImageName);
