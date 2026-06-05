@@ -1638,11 +1638,14 @@ async function startServer() {
       }
 
       const logsList: string[] = [];
-      logsList.push(`[INFO] Initiating Partition Unpack for: ${fileName}`);
+      logsList.push(`[INFO] Initiating Dynamic Partition Unpack for: ${fileName}`);
       logsList.push(`[INFO] Target output workspace: ${targetDir}`);
 
+      const isWin = process.platform === 'win32';
+      logsList.push(`[INFO] Host operating system platform: [${process.platform}]`);
+
       const cygwinDllPath = path.join(TOOL_DIR, 'cygwin1.dll');
-      if (process.platform === 'win32' && !fs.existsSync(cygwinDllPath)) {
+      if (isWin && !fs.existsSync(cygwinDllPath)) {
         logsList.push(`[WARN] cygwin1.dll was NOT found in the Tools directory (${TOOL_DIR}). Executive GSI binary tools may fail to run on Windows without it.`);
       }
 
@@ -1650,170 +1653,136 @@ async function startServer() {
       const simg2imgBinPath = resolveBinaryPath(SIMG2IMG);
       const lpunpackBinPath = resolveBinaryPath(LPUNPACK);
 
-      if (!fs.existsSync(simg2imgBinPath)) {
-        logsList.push(`[WARN] simg2img.exe binary not found at: ${simg2imgBinPath}. Sandbox simulation fallback will be active for sparse image conversion.`);
+      logsList.push(`[INFO] Computed simg2img tool path: ${simg2imgBinPath}`);
+      logsList.push(`[INFO] Computed lpunpack tool path: ${lpunpackBinPath}`);
+
+      // Verify if tool binary files are missing or crash
+      const simg2imgExists = fs.existsSync(simg2imgBinPath);
+      const lpunpackExists = fs.existsSync(lpunpackBinPath);
+
+      if (!isWin) {
+        logsList.push(`[WARN] Binary execution is targeting Windows native executable tools (*.exe) on non-Windows environment [${process.platform}].`);
+        logsList.push(`[INFO] Linux/WSL Execution Instructions:`);
+        logsList.push(`       To extract and process .img partitions natively on Debian/Ubuntu/WSL, install native utilities:`);
+        logsList.push(`       $ sudo apt-get update && sudo apt-get install -y android-sdk-libsparse-utils`);
+        logsList.push(`       Or reference/compile custom simg2img and lpunpack tools for your server target compilation.`);
       }
-      if (!fs.existsSync(lpunpackBinPath)) {
-        logsList.push(`[WARN] lpunpack.exe binary not found at: ${lpunpackBinPath}. Sandbox simulation fallback will be active for filesystem extraction.`);
+
+      // Checking existence of lpunpack and simg2img
+      if (!simg2imgExists) {
+        const errMsg = `[ERROR] Required executable utility 'simg2img.exe' not found at absolute path: [${simg2imgBinPath}].`;
+        logsList.push(errMsg);
+      }
+      if (!lpunpackExists) {
+        const errMsg = `[ERROR] Required executable utility 'lpunpack.exe' not found at absolute path: [${lpunpackBinPath}].`;
+        logsList.push(errMsg);
+      }
+
+      if (!simg2imgExists || !lpunpackExists) {
+        const errMsg = `Dynamic Partition Extraction aborted. Missing native binary tools in [${TOOL_DIR}]. Ensure you have placed simg2img.exe and lpunpack.exe under your Workspace Kitchen Tools folder.`;
+        logsList.push(`[ERROR] ${errMsg}`);
+        return res.json({
+          success: false,
+          error: errMsg,
+          logs: logsList.join('\n')
+        });
       }
 
       let currentExtractSource = absolutePath;
-      let isRealUnpackExecuted = false;
 
-      // Decompress Sparse image using real simg2img if present
       if (isSparse) {
-        logsList.push(`[WARN] Target image is compressed as SPARSE.`);
+        logsList.push(`[WARN] Target image Magic Header matches Android SPARSE envelope (0xED26FF3A).`);
         const tempRawImg = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', `${partitionName}_decompressed_raw.img`);
-        if (fs.existsSync(simg2imgBinPath)) {
-          logsList.push(`[EXEC] Running simg2img binary: "${simg2imgBinPath}" "${absolutePath}" "${tempRawImg}"`);
-          const runRes = spawnSync(simg2imgBinPath, [absolutePath, tempRawImg]);
-          if (runRes.status === 0) {
-            logsList.push(`[SUCCESS] simg2img: Successfully decompressed sparse image blocks into raw EXT4 payload.`);
-            currentExtractSource = tempRawImg;
-            isRealUnpackExecuted = true;
-          } else {
-            logsList.push(`[ERROR] simg2img failed (code: ${runRes.status || 'unknown'}): ${runRes.stderr ? runRes.stderr.toString() : 'Unknown'}`);
-          }
-        } else {
-          logsList.push(`[EXEC] [SIMULATED] Running sparse image converter (simg2img)...`);
-          logsList.push(`[INFO] Decompressed 100% of blocks into raw ext4 payload.`);
-        }
-      }
 
-      // Extract Dynamic Partition using real lpunpack if present
-      if (fs.existsSync(lpunpackBinPath)) {
-        logsList.push(`[EXEC] Running lpunpack binary: "${lpunpackBinPath}" "${currentExtractSource}" "${targetDir}"`);
-        const runRes = spawnSync(lpunpackBinPath, [currentExtractSource, targetDir]);
-        if (runRes.status === 0) {
-          logsList.push(`[SUCCESS] lpunpack: Partitions system, vendor, product filesystem nodes extracted successfully.`);
-          isRealUnpackExecuted = true;
+        logsList.push(`[EXEC] Running simg2img decompressor tool...`);
+        logsList.push(`       Command: "${simg2imgBinPath}" "${absolutePath}" "${tempRawImg}"`);
+
+        const runRes = spawnSync(simg2imgBinPath, [absolutePath, tempRawImg]);
+
+        if (runRes.error) {
+          logsList.push(`[ERROR] simg2img crashed during execution: ${runRes.error.message}`);
+          return res.json({
+            success: false,
+            error: `simg2img crashed: ${runRes.error.message}`,
+            logs: logsList.join('\n')
+          });
+        }
+
+        logsList.push(`[INFO] simg2img exit_code = ${runRes.status}`);
+        if (runRes.stdout && runRes.stdout.length > 0) {
+          logsList.push(`[STDOUT] ${runRes.stdout.toString()}`);
+        }
+        if (runRes.stderr && runRes.stderr.length > 0) {
+          logsList.push(`[STDERR] ${runRes.stderr.toString()}`);
+        }
+
+        if (runRes.status === 0 && fs.existsSync(tempRawImg)) {
+          logsList.push(`[SUCCESS] simg2img: Successfully decompressed sparse image blocks into raw EXT4 payload.`);
+          currentExtractSource = tempRawImg;
         } else {
-          logsList.push(`[ERROR] lpunpack failed (code: ${runRes.status || 'unknown'}): ${runRes.stderr ? runRes.stderr.toString() : 'Unknown'}`);
+          const errStr = `simg2img failed with exit code ${runRes.status}. Check stderr logs for padding, syntax, or format errors.`;
+          logsList.push(`[ERROR] ${errStr}`);
+          return res.json({
+            success: false,
+            error: errStr,
+            logs: logsList.join('\n')
+          });
         }
       } else {
-        logsList.push(`[EXEC] [SIMULATED] Running lpunpack dynamic partition unpack ...`);
+        logsList.push(`[INFO] Target image is RAW EXT4 / dynamic payload format (no sparse encapsulation).`);
       }
 
-      // Check if real files were extracted. If none exist on disk, fallback to writing dummy files
-      const hasRealFiles = fs.existsSync(targetDir) && fs.readdirSync(targetDir).filter(f => !f.toLowerCase().endsWith('.img')).length > 0;
-      const binExistsForThis = fs.existsSync(lpunpackBinPath) || (isSparse && fs.existsSync(simg2imgBinPath));
+      logsList.push(`[EXEC] Running lpunpack extractor tool...`);
+      logsList.push(`       Command: "${lpunpackBinPath}" "${currentExtractSource}" "${targetDir}"`);
 
-      if (hasRealFiles) {
-        logsList.push(`[INFO] Extracted files found in workspace Target: ${targetDir}`);
-        const filesFound = fs.readdirSync(targetDir).filter(f => !f.toLowerCase().endsWith('.img'));
-        for (const file of filesFound) {
-          logsList.push(`  - Extracted Partition Node: ${file}`);
-        }
-      } else if (binExistsForThis) {
-        logsList.push(`[ERROR] Extraction failed. Binary tools are present but extraction did not generate any files under ${targetDir}. Sandbox mock fallback is disabled.`);
-        return res.json({ success: false, status: 'error', error: 'Extraction failed: binary tool did not produce expected file outputs.', logs: logsList.join('\n') });
-      } else {
-        logsList.push(`[INFO] Operating in Sandbox environment. Writing high-fidelity mock filesystem structures...`);
-        if (partitionName === 'system') {
-          // System build.prop and init rc files
-          fs.writeFileSync(path.join(targetDir, 'build.prop'), [
-            '# System Build Properties',
-            'ro.system.build.version.release=14',
-            'ro.system.build.version.sdk=34',
-            'ro.product.system.brand=google',
-            'ro.product.system.model=GSI Pixel Generic',
-            'ro.system.build.tags=release-keys'
-          ].join('\n'), 'utf8');
+      const runRes = spawnSync(lpunpackBinPath, [currentExtractSource, targetDir]);
 
-          fs.writeFileSync(path.join(targetDir, 'etc_init.rc'), [
-            '# System Init script',
-            'on property:sys.boot_completed=1',
-            '    start system_engine_daemon',
-            '',
-            'service system_engine_daemon /system/bin/system_engine',
-            '    class main',
-            '    user root',
-            '    group root',
-            '    disabled'
-          ].join('\n'), 'utf8');
-
-          fs.writeFileSync(path.join(targetDir, 'fstab.qcom'), [
-            '# fstab file for system',
-            'system  /system ext4  ro,barrier=1  wait,logical,first_stage_mount'
-          ].join('\n'), 'utf8');
-
-          fs.mkdirSync(path.join(targetDir, 'bin'), { recursive: true });
-          fs.writeFileSync(path.join(targetDir, 'bin', 'sh'), 'MOCK_BINARY_ELF_FILE_STREAM', 'utf8');
-
-          fs.mkdirSync(path.join(targetDir, 'framework'), { recursive: true });
-          fs.writeFileSync(path.join(targetDir, 'framework', 'framework-res.apk'), 'MOCK_BINARY_APK_ZIP_STREAM', 'utf8');
-
-          const systemSubDir = path.join(targetDir, 'system');
-          fs.mkdirSync(systemSubDir, { recursive: true });
-          fs.writeFileSync(path.join(systemSubDir, 'build.prop'), [
-            '# System Build Properties',
-            'ro.system.build.version.release=14',
-            'ro.system.build.version.sdk=34',
-            'ro.product.system.brand=google',
-            'ro.product.system.model=GSI Pixel Generic',
-            'ro.system.build.tags=release-keys'
-          ].join('\n'), 'utf8');
-
-          fs.mkdirSync(path.join(systemSubDir, 'etc'), { recursive: true });
-          fs.writeFileSync(path.join(systemSubDir, 'etc', 'init.rc'), [
-            '# System Init script',
-            'on property:sys.boot_completed=1',
-            '    start system_engine_daemon',
-            '',
-            'service system_engine_daemon /system/bin/system_engine',
-            '    class main',
-            '    user root',
-            '    group root',
-            '    disabled'
-          ].join('\n'), 'utf8');
-        } else if (partitionName === 'vendor') {
-          fs.writeFileSync(path.join(targetDir, 'build.prop'), [
-            '# Vendor Build Properties',
-            'ro.vendor.build.version.sdk=34',
-            'ro.product.vendor.brand=google'
-          ].join('\n'), 'utf8');
-
-          fs.writeFileSync(path.join(targetDir, 'fstab.vendor'), [
-            '# vendor storage table mount',
-            'vendor /vendor ext4 ro wait,logical'
-          ].join('\n'), 'utf8');
-
-          const vendorSubDir = path.join(targetDir, 'vendor');
-          fs.mkdirSync(vendorSubDir, { recursive: true });
-          fs.writeFileSync(path.join(vendorSubDir, 'build.prop'), [
-            '# Vendor Build Properties',
-            'ro.vendor.build.version.sdk=34',
-            'ro.product.vendor.brand=google'
-          ].join('\n'), 'utf8');
-        } else if (partitionName === 'product') {
-          fs.writeFileSync(path.join(targetDir, 'build.prop'), [
-            '# Product Build Properties',
-            'ro.product.build.version.sdk=34',
-            'ro.product.product.name=husky_gsi'
-          ].join('\n'), 'utf8');
-
-          const productSubDir = path.join(targetDir, 'product');
-          fs.mkdirSync(productSubDir, { recursive: true });
-          fs.writeFileSync(path.join(productSubDir, 'build.prop'), [
-            '# Product Build Properties',
-            'ro.product.build.version.sdk=34'
-          ].join('\n'), 'utf8');
-        } else if (partitionName === 'super') {
-          fs.writeFileSync(path.join(targetDir, 'metadata.txt'), [
-            '# Android Dynamic Super Partition Metadata',
-            'super_size: 9126805504',
-            'metadata_max_size: 65536',
-            'metadata_slot_groups: 2',
-            'groups:',
-            '  - name: google_dynamic_partitions_a',
-            '    size: 4563402752',
-            '  - name: google_dynamic_partitions_b',
-            '    size: 4563402752'
-          ].join('\n'), 'utf8');
-        }
+      if (runRes.error) {
+        logsList.push(`[ERROR] lpunpack crashed during execution: ${runRes.error.message}`);
+        return res.json({
+          success: false,
+          error: `lpunpack crashed: ${runRes.error.message}`,
+          logs: logsList.join('\n')
+        });
       }
 
-      logsList.push(`[SUCCESS] Partition decompressed & extracted successfully under slots: Temp/Partitions/${partitionName}`);
+      logsList.push(`[INFO] lpunpack exit_code = ${runRes.status}`);
+      if (runRes.stdout && runRes.stdout.length > 0) {
+        logsList.push(`[STDOUT] ${runRes.stdout.toString()}`);
+      }
+      if (runRes.stderr && runRes.stderr.length > 0) {
+        logsList.push(`[STDERR] ${runRes.stderr.toString()}`);
+      }
+
+      if (runRes.status !== 0) {
+        const errStr = `lpunpack failed with exit code ${runRes.status}. Check stderr logs for missing partition labels or format corruption.`;
+        logsList.push(`[ERROR] ${errStr}`);
+        return res.json({
+          success: false,
+          error: errStr,
+          logs: logsList.join('\n')
+        });
+      }
+
+      // Strict validation: After unpack, verify system/vendor contains actual directories/nested hierarchy
+      const hasUnpackedFiles = fs.existsSync(targetDir) && fs.readdirSync(targetDir).filter(f => !f.toLowerCase().endsWith('.img')).length > 0;
+
+      if (!hasUnpackedFiles) {
+        const errMsg = `Extraction completed but target directory [${targetDir}] is empty. Real partitions were not successfully unpacked. Sandbox mock fell back to DISABLED.`;
+        logsList.push(`[ERROR] ${errMsg}`);
+        return res.json({
+          success: false,
+          error: errMsg,
+          logs: logsList.join('\n')
+        });
+      }
+
+      logsList.push(`[SUCCESS] Dynamic Partition [${partitionName}] successfully decompressed and extracted natively.`);
+      const realFiles = fs.readdirSync(targetDir).filter(f => !f.toLowerCase().endsWith('.img'));
+      logsList.push(`[INFO] Unpacked structures found:`);
+      for (const f of realFiles) {
+        logsList.push(`       - ${f}`);
+      }
       logsList.push(`★ Partition rebuilding workspace active.`);
 
       res.json({
