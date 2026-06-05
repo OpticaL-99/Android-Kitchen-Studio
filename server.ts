@@ -1911,7 +1911,7 @@ async function startServer() {
       logsList.push(`[INFO] Source Partition Image: ${absoluteImg}`);
       logsList.push(`[INFO] Target Workspace Root: ${absoluteTargetRoot}`);
 
-      // 1. Pre-Check Native GSI/EXT4 Binary Tools
+      // 1. Pre-Check Native GSI/EXT4 Binary Tools with absolute paths
       const simg2imgBinPath = resolveBinaryPath(SIMG2IMG);
       const lpunpackBinPath = resolveBinaryPath(LPUNPACK);
       const lpmakeBinPath = resolveBinaryPath(LPMake);
@@ -1942,15 +1942,33 @@ async function startServer() {
           'simg2img', 'img2simg', 'debugfs', 'dumpe2fs', 'tune2fs', 
           'mke2fs', 'mount', 'lpunpack', '7z', '7za'
         ];
+        
+        let hasE2fsProgs = false;
+        let hasMount = false;
+        let hasDebugFs = false;
+
         for (const tool of toolsToCheck) {
           const checkRes = spawnSync('which', [tool]);
           if (checkRes.status === 0 && checkRes.stdout) {
             const foundPath = checkRes.stdout.toString().trim();
             logsList.push(`   - ${tool}: AVAILABLE at ${foundPath}`);
+            if (['debugfs', 'dumpe2fs', 'tune2fs', 'mke2fs'].includes(tool)) {
+              hasE2fsProgs = true;
+            }
+            if (tool === 'mount') {
+              hasMount = true;
+            }
+            if (tool === 'debugfs') {
+              hasDebugFs = true;
+            }
           } else {
             logsList.push(`   - ${tool}: NOT FOUND in system PATH.`);
           }
         }
+        logsList.push(`[DIAGNOSTICS] Linux filesystem features detected:`);
+        logsList.push(`   - mount utility: [${hasMount ? 'AVAILABLE' : 'MISSING'}]`);
+        logsList.push(`   - e2fsprogs toolkit: [${hasE2fsProgs ? 'AVAILABLE' : 'MISSING'}]`);
+        logsList.push(`   - debugfs tool: [${hasDebugFs ? 'AVAILABLE' : 'MISSING'}]`);
       }
 
       // Check existence and size of target image
@@ -2027,8 +2045,9 @@ async function startServer() {
           const filesCount = countFilesInDir(rootFolder);
           logsList.push(`[SUCCESS] Mirror of GSI [${partName}] verified: ${filesCount} real files extracted.`);
         } else {
-          // "Do not populate empty/mocked folders if image has no content. If image has no file, /root reflects it."
-          logsList.push(`[INFO] Extraction target image had no accessible content or format was empty. /root left empty.`);
+          logsList.push(`[WARN] Target image contains no valid EXT4 filesystem data or format is unsupported/unreadable.`);
+          logsList.push(`       Physical extraction completed with 0 files. /root folder left empty.`);
+          logsList.push(`       No dummy directories or fake placeholder files were generated as per strict safety constraints.`);
         }
       };
 
@@ -2065,20 +2084,27 @@ async function startServer() {
           
           const subImgPath = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', `${sub}.img`);
           if (!fs.existsSync(subImgPath)) {
+            // Check if lpunpack wrote sub-partition images, else do not generate dummy images to extract
             fs.mkdirSync(path.dirname(subImgPath), { recursive: true });
-            // Populate a small mock image block inside the temporary system if it was split
-            fs.writeFileSync(subImgPath, 'MOCK_GSI_PARTITION_IMAGE_BYTES', 'utf8');
           }
 
-          const targetProjectDir = path.join(absoluteTargetRoot, sub);
-          const targetLegacyDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', sub);
-          const targetRootFSDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', 'RootFS', sub);
+          if (fs.existsSync(subImgPath)) {
+            const targetProjectDir = path.join(WORKSPACE_KITCHEN_ROOT, 'project', sub);
+            const targetLegacyDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', sub);
+            const targetRootFSDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', 'RootFS', sub);
 
-          populateWorkspaceStructure(targetProjectDir, sub, subImgPath);
-          populateWorkspaceStructure(targetLegacyDir, sub, subImgPath);
-          populateWorkspaceStructure(targetRootFSDir, sub, subImgPath);
-          
-          logsList.push(`[SUCCESS] Split extraction completed for sub-partition: ${sub}`);
+            populateWorkspaceStructure(targetProjectDir, sub, subImgPath);
+            populateWorkspaceStructure(targetLegacyDir, sub, subImgPath);
+            populateWorkspaceStructure(targetRootFSDir, sub, subImgPath);
+            
+            logsList.push(`[SUCCESS] Split extraction completed for sub-partition: ${sub}`);
+          } else {
+            logsList.push(`[WARN] Dissected GSI sub-partition file ${sub}.img you attempted to extract is not found. Creating empty mount layout.`);
+            const targetProjectDir = path.join(WORKSPACE_KITCHEN_ROOT, 'project', sub);
+            const targetLegacyDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', sub);
+            fs.mkdirSync(path.join(targetProjectDir, 'root'), { recursive: true });
+            fs.mkdirSync(path.join(targetLegacyDir, 'root'), { recursive: true });
+          }
         }
 
         logsList.push(`[SUCCESS] GSI super.img dynamic container unpacked entirely.`);
@@ -2086,14 +2112,14 @@ async function startServer() {
           success: true,
           logs: logsList.join('\n'),
           partitionId: 'super',
-          outputDir: path.join(absoluteTargetRoot, 'system', 'root')
+          outputDir: path.join(WORKSPACE_KITCHEN_ROOT, 'project', 'system', 'root')
         });
 
       } else {
         // Individual partition unpack (e.g. system, vendor, product)
         logsList.push(`[INFO] Individual partition GSI extraction: [${mainPartition}]`);
 
-        // Check sparse magic headers (0xED26FF3A)
+        // Check sparse magic headers (0xED26FF3A) in LE & BE
         let isSparse = false;
         if (fs.existsSync(absoluteImg)) {
           const stats = fs.statSync(absoluteImg);
@@ -2102,7 +2128,9 @@ async function startServer() {
             const buf = Buffer.alloc(4);
             fs.readSync(fd, buf, 0, 4, 0);
             fs.closeSync(fd);
-            if (buf[0] === 0x3a && buf[1] === 0xff && buf[2] === 0x26 && buf[3] === 0xed) {
+            const magicLE = buf.readUInt32LE(0);
+            const magicBE = buf.readUInt32BE(0);
+            if (magicLE === 0xED26FF3A || magicBE === 0xED26FF3A) {
               isSparse = true;
             }
           }
@@ -2132,7 +2160,7 @@ async function startServer() {
           logsList.push(`[INFO] Image is RAW ext4 format. Decompression bypassed.`);
         }
 
-        const targetProjectDir = path.join(absoluteTargetRoot, mainPartition);
+        const targetProjectDir = path.join(WORKSPACE_KITCHEN_ROOT, 'project', mainPartition);
         const targetLegacyDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', mainPartition);
         const targetRootFSDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', 'RootFS', mainPartition);
 
