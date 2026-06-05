@@ -189,16 +189,24 @@ export const PartitionStudio: React.FC<PartitionStudioProps> = ({
 
     try {
       let result;
-      if (isElectron && electronAPI && electronAPI.unpackPartition) {
+      const targetRoot = finalPath.substring(0, finalPath.lastIndexOf('/'));
+      if (isElectron && electronAPI && electronAPI.unpackExt4) {
+        result = await electronAPI.unpackExt4(finalPath, targetRoot);
+      } else if (isElectron && electronAPI && electronAPI.unpackPartition) {
         result = await electronAPI.unpackPartition(finalPath);
       } else {
         // Fallback Web API
-        const res = await fetch('/api/partition/unpack', {
+        const res = await fetch('/api/ext4/unpack', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ filePath: finalPath })
+          body: JSON.stringify({ imagePath: finalPath, targetRoot })
         });
         result = await res.json();
+      }
+
+      if (result && result.success && !result.partitionId) {
+        const parts = finalPath.split('/');
+        result.partitionId = parts[3] || 'system';
       }
 
       if (result.success) {

@@ -42,5 +42,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readPartitionFile: (fileId) => ipcRenderer.invoke('read-partition-file', fileId),
   savePartitionFile: (fileId, content) => ipcRenderer.invoke('save-partition-file', { fileId, content }),
   repackPartition: (partitionId) => ipcRenderer.invoke('repack-partition', partitionId),
-  attachPartition: () => ipcRenderer.invoke('attach-partition')
+  attachPartition: () => ipcRenderer.invoke('attach-partition'),
+  unpackExt4: (imagePath, targetRoot) => ipcRenderer.invoke('unpack-ext4', { imagePath, targetRoot })
 });
