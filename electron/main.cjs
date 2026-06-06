@@ -462,111 +462,157 @@ function showStartupErrorWindow(errorMsg, logs) {
 }
 
 async function startBackend() {
-  const startTime = Date.now();
-  console.log('[ELECTRON] Checking for existing running backend instances...');
-  
-  // 1. Check if healthy backend exists on 3000..3010
-  const existingPort = await findRunningBackend(3000, 3010);
-  if (existingPort) {
-    backendPort = existingPort;
-    reusedBackend = true;
-    vitePort = 24678; // Reused, value doesn't matter since backend runs already
+  try {
+    const startTime = Date.now();
+    console.log('[ELECTRON] Checking for existing running backend instances...');
     
-    const duration = Date.now() - startTime;
-    console.log(`[ELECTRON] === STARTUP DIAGNOSTICS ===`);
-    console.log(`[ELECTRON] Backend PID: REUSED`);
-    console.log(`[ELECTRON] Selected backend port: ${backendPort}`);
-    console.log(`[ELECTRON] Selected websocket port: ${vitePort}`);
-    console.log(`[ELECTRON] Startup duration: ${duration}ms`);
-    console.log(`[ELECTRON] Health check status: SUCCESS (Reused Existing healthy process)`);
-    console.log(`[ELECTRON] ============================`);
-    
-    createWindow();
-    return;
-  }
+    // 1. Check if healthy backend exists on 3000..3010
+    const existingPort = await findRunningBackend(3000, 3010);
+    if (existingPort) {
+      backendPort = existingPort;
+      reusedBackend = true;
+      vitePort = 24678; // Reused, value doesn't matter since backend runs already
+      
+      const duration = Date.now() - startTime;
+      console.log(`[ELECTRON] === STARTUP DIAGNOSTICS ===`);
+      console.log(`[ELECTRON] Backend PID: REUSED`);
+      console.log(`[ELECTRON] Selected backend port: ${backendPort}`);
+      console.log(`[ELECTRON] Selected websocket port: ${vitePort}`);
+      console.log(`[ELECTRON] Startup duration: ${duration}ms`);
+      console.log(`[ELECTRON] Health check status: SUCCESS (Reused Existing healthy process)`);
+      console.log(`[ELECTRON] ============================`);
+      
+      createWindow();
+      return;
+    }
 
-  // 2. Find available ports dynamically
-  backendPort = await findAvailablePort(3000);
-  vitePort = await findAvailablePort(24678);
-  reusedBackend = false;
+    // 2. Find available ports dynamically
+    backendPort = await findAvailablePort(3000);
+    vitePort = await findAvailablePort(24678);
+    reusedBackend = false;
 
-  console.log(`[ELECTRON] Found available backend port: ${backendPort}`);
-  console.log(`[ELECTRON] Found available websocket port: ${vitePort}`);
+    console.log(`[ELECTRON] Found available backend port: ${backendPort}`);
+    console.log(`[ELECTRON] Found available websocket port: ${vitePort}`);
 
-  const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
-  let accumulatedLogs = '';
+    const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
+    let accumulatedLogs = '';
 
-  if (isDev) {
-    console.log('[ELECTRON] Spawning Express/Vite Dev Server (tsx server.ts) dynamically...');
-    const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-    serverProcess = spawn(npxCmd, ['tsx', 'server.ts'], {
-      env: { 
-        ...process.env, 
-        NODE_ENV: 'development',
-        PORT: backendPort.toString(),
-        VITE_HMR_PORT: vitePort.toString()
-      },
+    // Verify cwd exists before launching
+    const projectCwd = process.cwd();
+    if (!fs.existsSync(projectCwd)) {
+      throw new Error(`Current working directory does not exist: ${projectCwd}`);
+    }
+
+    let executable = '';
+    let args = [];
+
+    if (isDev) {
+      const tsxFilename = process.platform === 'win32' ? 'tsx.cmd' : 'tsx';
+      const tsxPath = path.join(projectCwd, 'node_modules', '.bin', tsxFilename);
+      
+      console.log(`[ELECTRON] Checking tsx path: ${tsxPath}`);
+      if (!fs.existsSync(tsxPath)) {
+        accumulatedLogs += `[ERROR] tsx executable not found at: ${tsxPath}\n`;
+        console.error(`[ERROR] tsx executable not found at: ${tsxPath}`);
+        throw new Error(`tsx executable not found at: ${tsxPath}`);
+      }
+      executable = tsxPath;
+      args = ['server.ts'];
+    } else {
+      executable = 'node';
+      args = [path.join(__dirname, '../dist/server.cjs')];
+    }
+
+    const spawnEnv = { 
+      ...process.env, 
+      PORT: backendPort.toString(),
+      VITE_HMR_PORT: vitePort.toString()
+    };
+    if (isDev) {
+      spawnEnv.NODE_ENV = 'development';
+    } else {
+      spawnEnv.NODE_ENV = 'production';
+    }
+
+    // Requirement 2 & 8: Log the full spawn configuration details
+    console.log(`[DEBUG] Executable: ${executable}`);
+    console.log(`[DEBUG] Args:`, args);
+    console.log(`[DEBUG] CWD: ${projectCwd}`);
+    console.log(`[DEBUG] Env variables:`);
+    console.log(`  - PORT: ${spawnEnv.PORT}`);
+    console.log(`  - VITE_HMR_PORT: ${spawnEnv.VITE_HMR_PORT}`);
+    console.log(`  - NODE_ENV: ${spawnEnv.NODE_ENV}`);
+
+    serverProcess = spawn(executable, args, {
+      cwd: projectCwd,
+      env: spawnEnv,
       shell: false,
       windowsHide: true,
     });
-  } else {
-    console.log('[ELECTRON] Spawning Production Express Server (node dist/server.cjs) dynamically...');
-    serverProcess = spawn('node', [path.join(__dirname, '../dist/server.cjs')], {
-      env: { 
-        ...process.env, 
-        NODE_ENV: 'production',
-        PORT: backendPort.toString(),
-        VITE_HMR_PORT: vitePort.toString()
-      },
-      shell: false,
-      windowsHide: true,
+
+    let serverClosed = false;
+
+    // Requirement 7: Add error, exit, and close handlers
+    serverProcess.on('error', (err) => {
+      console.error('[ELECTRON] Backend spawn error:', err);
+      accumulatedLogs += `[ERROR] Spawn error: ${err.message}\n`;
+      if (!mainWindow) {
+        showStartupErrorWindow(`spawn ${executable} failed with: ${err.message}`, accumulatedLogs);
+      }
     });
-  }
 
-  serverProcess.stdout.on('data', (data) => {
-    const rawStr = data.toString();
-    accumulatedLogs += rawStr;
-    console.log(`[BACKEND STDOUT] ${rawStr.trim()}`);
-  });
+    serverProcess.stdout.on('data', (data) => {
+      const rawStr = data.toString();
+      accumulatedLogs += rawStr;
+      console.log(`[BACKEND STDOUT] ${rawStr.trim()}`);
+    });
 
-  serverProcess.stderr.on('data', (data) => {
-    const rawStr = data.toString();
-    accumulatedLogs += rawStr;
-    console.error(`[BACKEND STDERR] ${rawStr.trim()}`);
-  });
+    serverProcess.stderr.on('data', (data) => {
+      const rawStr = data.toString();
+      accumulatedLogs += rawStr;
+      console.error(`[BACKEND STDERR] ${rawStr.trim()}`);
+    });
 
-  let serverClosed = false;
-  serverProcess.on('close', (code) => {
-    serverClosed = true;
-    console.log(`[BACKEND] Server exited with code ${code}`);
-    if (!mainWindow) {
-      showStartupErrorWindow(`Backend process exited prematurely with code ${code}.`, accumulatedLogs);
+    serverProcess.on('exit', (code, signal) => {
+      console.log(`[BACKEND] Server exited with code ${code}, signal ${signal}`);
+      accumulatedLogs += `[INFO] Server exit (code: ${code}, signal: ${signal})\n`;
+    });
+
+    serverProcess.on('close', (code) => {
+      serverClosed = true;
+      console.log(`[BACKEND] Server closed with code ${code}`);
+      if (!mainWindow) {
+        showStartupErrorWindow(`Backend process exited prematurely with code ${code}.`, accumulatedLogs);
+      }
+    });
+
+    // Wait for health check success
+    console.log(`[ELECTRON] Waiting for backend readiness at http://localhost:${backendPort}/api/health...`);
+    const success = await waitForBackend(backendPort, 15000);
+
+    if (success && !serverClosed) {
+      const duration = Date.now() - startTime;
+      console.log(`[ELECTRON] === STARTUP DIAGNOSTICS ===`);
+      console.log(`[ELECTRON] Backend PID: ${serverProcess.pid}`);
+      console.log(`[ELECTRON] Selected backend port: ${backendPort}`);
+      console.log(`[ELECTRON] Selected websocket port: ${vitePort}`);
+      console.log(`[ELECTRON] Startup duration: ${duration}ms`);
+      console.log(`[ELECTRON] Health check status: SUCCESS`);
+      console.log(`[ELECTRON] ============================`);
+
+      createWindow();
+    } else {
+      if (!serverClosed) {
+        console.error('[ELECTRON] Backend health check timed out!');
+        try {
+          serverProcess.kill();
+        } catch (e) {}
+        showStartupErrorWindow(`Backend health check timed out after 15 seconds.`, accumulatedLogs);
+      }
     }
-  });
-
-  // Wait for health check success
-  console.log(`[ELECTRON] Waiting for backend readiness at http://localhost:${backendPort}/api/health...`);
-  const success = await waitForBackend(backendPort, 15000);
-
-  if (success && !serverClosed) {
-    const duration = Date.now() - startTime;
-    console.log(`[ELECTRON] === STARTUP DIAGNOSTICS ===`);
-    console.log(`[ELECTRON] Backend PID: ${serverProcess.pid}`);
-    console.log(`[ELECTRON] Selected backend port: ${backendPort}`);
-    console.log(`[ELECTRON] Selected websocket port: ${vitePort}`);
-    console.log(`[ELECTRON] Startup duration: ${duration}ms`);
-    console.log(`[ELECTRON] Health check status: SUCCESS`);
-    console.log(`[ELECTRON] ============================`);
-
-    createWindow();
-  } else {
-    if (!serverClosed) {
-      console.error('[ELECTRON] Backend health check timed out!');
-      try {
-        serverProcess.kill();
-      } catch (e) {}
-      showStartupErrorWindow(`Backend health check timed out after 15 seconds.`, accumulatedLogs);
-    }
+  } catch (err) {
+    console.error('[ELECTRON] Exception in startBackend:', err);
+    showStartupErrorWindow(err.message || 'Unknown startup error', err.stack || '');
   }
 }
 
