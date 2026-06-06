@@ -271,7 +271,7 @@ function walkWorkspaceFull(): any {
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ limit: '50mb', extended: true }));
@@ -2426,8 +2426,12 @@ async function startServer() {
 
   // Vite Integration
   if (process.env.NODE_ENV !== 'production') {
+    const hmrPort = process.env.VITE_HMR_PORT ? parseInt(process.env.VITE_HMR_PORT, 10) : undefined;
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { 
+        middlewareMode: true,
+        hmr: hmrPort ? { port: hmrPort } : true
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

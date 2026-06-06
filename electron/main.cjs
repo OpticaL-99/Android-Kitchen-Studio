@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -257,6 +257,9 @@ function walkWorkspaceFull() {
 
 let mainWindow = null;
 let serverProcess = null;
+let backendPort = 3000;
+let vitePort = 24678;
+let reusedBackend = false;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -276,11 +279,11 @@ function createWindow() {
   const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 
   if (isDev) {
-    mainWindow.loadURL('http://localhost:3000');
+    mainWindow.loadURL(`http://localhost:${backendPort}`);
     mainWindow.webContents.openDevTools();
   } else {
     // Production loads from the Express backend listening locally
-    mainWindow.loadURL('http://localhost:3000');
+    mainWindow.loadURL(`http://localhost:${backendPort}`);
   }
 
   mainWindow.once('ready-to-show', () => {
@@ -292,43 +295,279 @@ function createWindow() {
   });
 }
 
-function startBackend() {
+const http = require('http');
+const net = require('net');
+
+function isPortAvailable(port) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once('error', () => {
+      resolve(false);
+    });
+    server.once('listening', () => {
+      server.close(() => {
+        resolve(true);
+      });
+    });
+    server.listen(port, '127.0.0.1');
+  });
+}
+
+async function findAvailablePort(startPort) {
+  let port = startPort;
+  while (true) {
+    if (await isPortAvailable(port)) {
+      return port;
+    }
+    port++;
+  }
+}
+
+function checkHealth(port) {
+  return new Promise((resolve) => {
+    const req = http.get(`http://localhost:${port}/api/health`, { timeout: 1000 }, (res) => {
+      let data = '';
+      res.on('data', chunk => data += chunk);
+      res.on('end', () => {
+        if (res.statusCode === 200) {
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed.status === 'ok') {
+              resolve(true);
+              return;
+            }
+          } catch (e) {}
+        }
+        resolve(false);
+      });
+    });
+    req.on('error', () => {
+      resolve(false);
+    });
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(false);
+    });
+  });
+}
+
+async function findRunningBackend(startPort, endPort = 3010) {
+  for (let port = startPort; port <= endPort; port++) {
+    const isHealthy = await checkHealth(port);
+    if (isHealthy) {
+      console.log(`[ELECTRON] Found existing healthy backend running on port ${port}!`);
+      return port;
+    }
+  }
+  return null;
+}
+
+async function waitForBackend(port, timeoutMs = 15000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const ok = await checkHealth(port);
+    if (ok) return true;
+    await new Promise(r => setTimeout(r, 500));
+  }
+  return false;
+}
+
+function escapeHtml(text) {
+  if (!text) return '';
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function showStartupErrorWindow(errorMsg, logs) {
+  const errWindow = new BrowserWindow({
+    width: 600,
+    height: 480,
+    title: 'Startup Error - Android ROM Kitchen',
+    autoHideMenuBar: true,
+    backgroundColor: '#0f172a',
+    resizable: false,
+  });
+
+  const htmlContent = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="UTF-8">
+      <title>Startup Error</title>
+      <style>
+        body {
+          background-color: #0f172a;
+          color: #f1f5f9;
+          font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+          padding: 2rem;
+          margin: 0;
+        }
+        h1 {
+          color: #ef4444;
+          font-size: 1.5rem;
+          margin-top: 0;
+          font-weight: 600;
+          border-bottom: 1px solid #334155;
+          padding-bottom: 0.75rem;
+        }
+        p {
+          color: #94a3b8;
+          font-size: 0.95rem;
+          line-height: 1.5;
+        }
+        .code-box {
+          background-color: #1e293b;
+          border: 1px solid #334155;
+          border-radius: 0.375rem;
+          padding: 1rem;
+          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+          font-size: 0.85rem;
+          color: #f8fafc;
+          overflow-y: auto;
+          max-height: 200px;
+          white-space: pre-wrap;
+          margin-top: 1rem;
+        }
+        .btn {
+          display: inline-block;
+          background-color: #ef4444;
+          color: #ffffff;
+          padding: 0.5rem 1rem;
+          border-radius: 0.25rem;
+          text-decoration: none;
+          font-size: 0.9rem;
+          font-weight: 500;
+          margin-top: 1.5rem;
+          cursor: pointer;
+          border: none;
+        }
+        .btn:hover {
+          background-color: #dc2626;
+        }
+      </style>
+    </head>
+    <body>
+      <h1>Kitchen Studio Backend Crash</h1>
+      <p>The backend compiler or web development server failed to launch or pass verification checks.</p>
+      <div class="code-box">${escapeHtml(errorMsg)}<br><br>${escapeHtml(logs)}</div>
+      <button class="btn" onclick="window.close()">Exit Application</button>
+    </body>
+    </html>
+  `;
+  errWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(htmlContent)}`);
+}
+
+async function startBackend() {
+  const startTime = Date.now();
+  console.log('[ELECTRON] Checking for existing running backend instances...');
+  
+  // 1. Check if healthy backend exists on 3000..3010
+  const existingPort = await findRunningBackend(3000, 3010);
+  if (existingPort) {
+    backendPort = existingPort;
+    reusedBackend = true;
+    vitePort = 24678; // Reused, value doesn't matter since backend runs already
+    
+    const duration = Date.now() - startTime;
+    console.log(`[ELECTRON] === STARTUP DIAGNOSTICS ===`);
+    console.log(`[ELECTRON] Backend PID: REUSED`);
+    console.log(`[ELECTRON] Selected backend port: ${backendPort}`);
+    console.log(`[ELECTRON] Selected websocket port: ${vitePort}`);
+    console.log(`[ELECTRON] Startup duration: ${duration}ms`);
+    console.log(`[ELECTRON] Health check status: SUCCESS (Reused Existing healthy process)`);
+    console.log(`[ELECTRON] ============================`);
+    
+    createWindow();
+    return;
+  }
+
+  // 2. Find available ports dynamically
+  backendPort = await findAvailablePort(3000);
+  vitePort = await findAvailablePort(24678);
+  reusedBackend = false;
+
+  console.log(`[ELECTRON] Found available backend port: ${backendPort}`);
+  console.log(`[ELECTRON] Found available websocket port: ${vitePort}`);
+
   const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
+  let accumulatedLogs = '';
 
   if (isDev) {
-    console.log('[ELECTRON] Spawning Express/Vite Dev Server (tsx server.ts)...');
+    console.log('[ELECTRON] Spawning Express/Vite Dev Server (tsx server.ts) dynamically...');
     const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
     serverProcess = spawn(npxCmd, ['tsx', 'server.ts'], {
-      env: { ...process.env, NODE_ENV: 'development' },
-      shell: true,
+      env: { 
+        ...process.env, 
+        NODE_ENV: 'development',
+        PORT: backendPort.toString(),
+        VITE_HMR_PORT: vitePort.toString()
+      },
+      shell: false,
+      windowsHide: true,
     });
   } else {
-    console.log('[ELECTRON] Spawning Production Express Server (node dist/server.cjs)...');
-    const nodeCmd = 'node';
-    serverProcess = spawn(nodeCmd, [path.join(__dirname, '../dist/server.cjs')], {
-      env: { ...process.env, NODE_ENV: 'production' },
-      shell: true,
+    console.log('[ELECTRON] Spawning Production Express Server (node dist/server.cjs) dynamically...');
+    serverProcess = spawn('node', [path.join(__dirname, '../dist/server.cjs')], {
+      env: { 
+        ...process.env, 
+        NODE_ENV: 'production',
+        PORT: backendPort.toString(),
+        VITE_HMR_PORT: vitePort.toString()
+      },
+      shell: false,
+      windowsHide: true,
     });
   }
 
   serverProcess.stdout.on('data', (data) => {
-    const output = data.toString();
-    console.log(`[BACKEND STDOUT] ${output.trim()}`);
-    // Check if the express port or backend boot sequence completes successfully
-    if (output.includes('boot sequence complete') || output.includes('running on port') || output.includes('Server running')) {
-      if (!mainWindow) {
-        createWindow();
-      }
-    }
+    const rawStr = data.toString();
+    accumulatedLogs += rawStr;
+    console.log(`[BACKEND STDOUT] ${rawStr.trim()}`);
   });
 
   serverProcess.stderr.on('data', (data) => {
-    console.error(`[BACKEND STDERR] ${data.toString().trim()}`);
+    const rawStr = data.toString();
+    accumulatedLogs += rawStr;
+    console.error(`[BACKEND STDERR] ${rawStr.trim()}`);
   });
 
+  let serverClosed = false;
   serverProcess.on('close', (code) => {
+    serverClosed = true;
     console.log(`[BACKEND] Server exited with code ${code}`);
+    if (!mainWindow) {
+      showStartupErrorWindow(`Backend process exited prematurely with code ${code}.`, accumulatedLogs);
+    }
   });
+
+  // Wait for health check success
+  console.log(`[ELECTRON] Waiting for backend readiness at http://localhost:${backendPort}/api/health...`);
+  const success = await waitForBackend(backendPort, 15000);
+
+  if (success && !serverClosed) {
+    const duration = Date.now() - startTime;
+    console.log(`[ELECTRON] === STARTUP DIAGNOSTICS ===`);
+    console.log(`[ELECTRON] Backend PID: ${serverProcess.pid}`);
+    console.log(`[ELECTRON] Selected backend port: ${backendPort}`);
+    console.log(`[ELECTRON] Selected websocket port: ${vitePort}`);
+    console.log(`[ELECTRON] Startup duration: ${duration}ms`);
+    console.log(`[ELECTRON] Health check status: SUCCESS`);
+    console.log(`[ELECTRON] ============================`);
+
+    createWindow();
+  } else {
+    if (!serverClosed) {
+      console.error('[ELECTRON] Backend health check timed out!');
+      try {
+        serverProcess.kill();
+      } catch (e) {}
+      showStartupErrorWindow(`Backend health check timed out after 15 seconds.`, accumulatedLogs);
+    }
+  }
 }
 
 app.whenReady().then(() => {
@@ -2433,14 +2672,6 @@ app.whenReady().then(() => {
 
   // Start Express API/Asset serving backend, which notifies BrowserWindow creation
   startBackend();
-
-  // Fallback trigger: if log matching fails, launch browser window regardless after 4 seconds
-  setTimeout(() => {
-    if (!mainWindow) {
-      console.log('[ELECTRON] Backend boot timeout. Displaying UI window now.');
-      createWindow();
-    }
-  }, 4000);
 });
 
 // Windows and Linux termination behavior
