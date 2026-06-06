@@ -191,15 +191,20 @@ function pathToId(fullPath) {
 
 function walkDir(dir, baseId) {
   const results = {};
-  if (!fs.existsSync(dir)) return results;
-  
+  let list = [];
   try {
-    const list = fs.readdirSync(dir);
-    for (const file of list) {
+    if (!fs.existsSync(dir)) return results;
+    list = fs.readdirSync(dir);
+  } catch (err) {
+    return results;
+  }
+  
+  for (const file of list) {
+    try {
       const fullPath = path.join(dir, file);
       const relPath = path.relative(WORKSPACE_KITCHEN_ROOT, fullPath);
       const id = `root/${relPath.replace(/\\/g, '/')}`;
-      const stat = fs.statSync(fullPath);
+      const stat = fs.lstatSync(fullPath);
       
       if (stat.isDirectory()) {
         results[id] = {
@@ -227,9 +232,9 @@ function walkDir(dir, baseId) {
           } catch (_) {}
         }
       }
+    } catch (e) {
+      // Ignore reading or statistics errors on separate files and keep traversing
     }
-  } catch (e) {
-    console.error('Error walking directory:', e);
   }
   return results;
 }
@@ -1491,15 +1496,24 @@ app.whenReady().then(() => {
       // Recursive helper to count files inside target directory
       const countFilesInDir = (dir) => {
         let count = 0;
-        if (!fs.existsSync(dir)) return 0;
-        const items = fs.readdirSync(dir);
+        let items = [];
+        try {
+          if (!fs.existsSync(dir)) return 0;
+          items = fs.readdirSync(dir);
+        } catch (err) {
+          return 0;
+        }
         for (const item of items) {
-          const fullPath = path.join(dir, item);
-          const stat = fs.statSync(fullPath);
-          if (stat.isDirectory()) {
-            count += countFilesInDir(fullPath);
-          } else if (stat.isFile()) {
-            count++;
+          try {
+            const fullPath = path.join(dir, item);
+            const stat = fs.lstatSync(fullPath);
+            if (stat.isDirectory()) {
+              count += countFilesInDir(fullPath);
+            } else if (stat.isFile()) {
+              count++;
+            }
+          } catch (e) {
+            // ignore separate broken files/symlinks
           }
         }
         return count;
