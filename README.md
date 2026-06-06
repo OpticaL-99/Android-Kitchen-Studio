@@ -1,72 +1,20 @@
-# Android Kitchen Studio
+<div align="center">
+<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
+</div>
 
-Professional Android ROM Kitchen — **Phase 2** adds project management on top of the Phase 1 VS Code–style shell. ROM tooling (APKTool, MagiskBoot, Android Image Kitchen, AVBTool, Payload Dumper, Dynamic Partition) is registered but not executed yet.
+# Run and deploy your AI Studio app
 
-## Stack
+This contains everything you need to run your app locally.
 
-- React 19 + TypeScript
-- Vite 6
-- Monaco Editor (`@monaco-editor/react`)
-- Zustand (layout, filesystem, editor, terminal, logs)
-- `react-resizable-panels` (responsive split layout)
+View your app in AI Studio: https://ai.studio/apps/9a4a8cbb-ca4b-47e9-a65a-48a367c46b03
 
-## Quick start
+## Run Locally
 
-
-```cd C:\Users\Raja\Projects\remix-android-kitchen```
-1. install electron nodes with 
-```bash
-npm install
-```
-2. check whether the electrons are installed or not
-```bash
-npx --version
-```
-3. run the apps
-```bash
-npm run electron:dev
-```
+**Prerequisites:**  Node.js
 
 
-Build for production:
-
-```bash
-npm run build
-```
-
-## Project layout
-
-```
-src/
-  app/           Shell layout (title bar, panels, status bar)
-  components/    Explorer, editor tabs, Monaco, terminal, logs
-  stores/        Zustand state
-  data/          Mock partition tree + build.prop
-  tools/         ROM tool registry + executor stub
-  types/         Filesystem and tool contracts
-  monaco/        Workers + properties syntax theme
-```
-
-## Features
-
-- **Open Project** — folder picker (File System Access API) with automatic workspace scaffolding
-- **Recent Projects** — persisted in `localStorage` + directory handles in IndexedDB
-- **Workspace structure** — `Projects/`, `Tools/`, `Plugins/`, `Logs/`, `Output/`, `Temp/`
-- **Project tree** — explorer with Name, SELinux, Permission columns
-- **File metadata** — sidebar panel + status bar (path, permissions, SELinux context, size)
-- Multi-tab Monaco editor, terminal, output logs, resizable layout
-
-## Services (Phase 2)
-
-| Service | Role |
-|---------|------|
-| `projectService` | Open/close/refresh projects |
-| `workspaceService` | Validate and create workspace folders |
-| `projectTreeService` | Build tree from disk or samples |
-| `metadataService` | Infer SELinux, permissions, languages |
-| `recentProjectsService` | Recent list persistence |
-
-## Phase 3 hooks
-
-- `src/tools/executor.ts` — host/native CLI bridge
-- Terminal — stream real tool stdout/stderr into `Logs/` and `Output/`
+1. Install dependencies:
+   `npm install`
+2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
+3. Run the app:
+   `npm run dev`

@@ -38,6 +38,54 @@ const resolveBinaryPath = (binPath: string): string => {
   return binPath;
 };
 
+const getBinaryCommand = (localPath: string, cmdName: string): { cmd: string; exists: boolean } => {
+  const resolved = resolveBinaryPath(localPath);
+  if (fs.existsSync(resolved)) {
+    return { cmd: resolved, exists: true };
+  }
+  const isWin = process.platform === 'win32';
+  const { spawnSync } = require('child_process');
+  try {
+    const checkRes = spawnSync(isWin ? 'where' : 'which', [cmdName]);
+    if (checkRes.status === 0 && checkRes.stdout) {
+      const foundPath = checkRes.stdout.toString().trim().split('\n')[0].trim();
+      if (foundPath && fs.existsSync(foundPath)) {
+        return { cmd: foundPath, exists: true };
+      }
+      return { cmd: cmdName, exists: true };
+    }
+  } catch (err) {
+    // ignore
+  }
+  return { cmd: resolved, exists: false };
+};
+
+const getExeUnpackerCommand = (): { cmd: string; exists: boolean } => {
+  const dir = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'exe unpacker');
+  if (!fs.existsSync(dir)) {
+    return { cmd: '', exists: false };
+  }
+  try {
+    const files = fs.readdirSync(dir);
+    const isWin = process.platform === 'win32';
+    const exeFile = files.find(f => {
+      const lower = f.toLowerCase();
+      if (isWin) {
+        return lower.endsWith('.exe');
+      } else {
+        const full = path.join(dir, f);
+        return fs.statSync(full).isFile() && !f.startsWith('.');
+      }
+    });
+    if (exeFile) {
+      return { cmd: path.join(dir, exeFile), exists: true };
+    }
+  } catch (err) {
+    // ignore
+  }
+  return { cmd: '', exists: false };
+};
+
 const APKTOOL_DIR = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools', 'ApkTool');
 const APKTOOL_JAR_PATH = path.join(APKTOOL_DIR, 'apktool.jar');
 const SAMPLE_APK_PATH = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'sample.apk');
@@ -80,6 +128,7 @@ function downloadUrl(url: string, dest: string): Promise<void> {
 function initKitchenWorkspace() {
   const dirs = [
     'Projects', 
+    'project',
     'Tools', 
     'Plugins', 
     'Logs', 
@@ -90,7 +139,8 @@ function initKitchenWorkspace() {
     path.join('Tools', 'img2simg'),
     path.join('Tools', 'lpunpack'),
     path.join('Tools', 'lpmake'),
-    path.join('Tools', 'MagiskBoot')
+    path.join('Tools', 'MagiskBoot'),
+    path.join('Tools', 'exe unpacker')
   ];
   if (!fs.existsSync(WORKSPACE_KITCHEN_ROOT)) {
     fs.mkdirSync(WORKSPACE_KITCHEN_ROOT, { recursive: true });
@@ -1911,16 +1961,21 @@ async function startServer() {
       logsList.push(`[INFO] Source Partition Image: ${absoluteImg}`);
       logsList.push(`[INFO] Target Workspace Root: ${absoluteTargetRoot}`);
 
-      // 1. Pre-Check Native GSI/EXT4 Binary Tools with absolute paths
-      const simg2imgBinPath = resolveBinaryPath(SIMG2IMG);
-      const lpunpackBinPath = resolveBinaryPath(LPUNPACK);
-      const lpmakeBinPath = resolveBinaryPath(LPMake);
-      const img2simgBinPath = resolveBinaryPath(IMG2SIMG);
+      // 1. Pre-Check Native GSI/EXT4 Binary Tools with absolute paths & global system finders
+      const simg2imgResult = getBinaryCommand(SIMG2IMG, 'simg2img');
+      const lpunpackResult = getBinaryCommand(LPUNPACK, 'lpunpack');
+      const lpmakeResult = getBinaryCommand(LPMake, 'lpmake');
+      const img2simgResult = getBinaryCommand(IMG2SIMG, 'img2simg');
 
-      const simg2imgExists = fs.existsSync(simg2imgBinPath);
-      const lpunpackExists = fs.existsSync(lpunpackBinPath);
-      const lpmakeExists = fs.existsSync(lpmakeBinPath);
-      const img2simgExists = fs.existsSync(img2simgBinPath);
+      const simg2imgBinPath = simg2imgResult.cmd;
+      const lpunpackBinPath = lpunpackResult.cmd;
+      const lpmakeBinPath = lpmakeResult.cmd;
+      const img2simgBinPath = img2simgResult.cmd;
+
+      const simg2imgExists = simg2imgResult.exists;
+      const lpunpackExists = lpunpackResult.exists;
+      const lpmakeExists = lpmakeResult.exists;
+      const img2simgExists = img2simgResult.exists;
 
       logsList.push(`[CHECK] Pre-Check Native Binary Tool Paths:`);
       logsList.push(`   - simg2img:  [${simg2imgExists ? 'FOUND' : 'MISSING'}] -> ${simg2imgBinPath}`);
@@ -2011,32 +2066,54 @@ async function startServer() {
         let extractedWithTools = false;
         logsList.push(`[UNPACK] Active extractor checking: extracting raw EXT4 partition for ${partName}...`);
 
-        // Cascade 1: 7-Zip (7z)
-        logsList.push(`[EXEC] Running 7z extraction command on ${path.basename(imageSrc)}...`);
-        const run7z = spawnSync('7z', ['x', imageSrc, `-o${rootFolder}`, '-y']);
-        logsList.push(`       7z exit code: ${run7z.status}`);
-        if (run7z.status === 0 && countFilesInDir(rootFolder) > 0) {
-          logsList.push(`[SUCCESS] EXT4 Unpackaged: Successfully extracted ${partName} filesystem blocks using 7-Zip (7z).`);
-          extractedWithTools = true;
-        } else {
-          // Cascade 2: 7za
-          logsList.push(`[EXEC] Running 7za extraction command on ${path.basename(imageSrc)}...`);
-          const run7za = spawnSync('7za', ['x', imageSrc, `-o${rootFolder}`, '-y']);
-          logsList.push(`       7za exit code: ${run7za.status}`);
-          if (run7za.status === 0 && countFilesInDir(rootFolder) > 0) {
-            logsList.push(`[SUCCESS] EXT4 Unpackaged: Successfully extracted ${partName} filesystem blocks using 7za.`);
+        // Cascade 1: Custom exe unpacker tool
+        const unpackerResult = getExeUnpackerCommand();
+        if (unpackerResult.exists) {
+          logsList.push(`[EXEC] Running custom ext4 unpacker tool from: ${unpackerResult.cmd}...`);
+          logsList.push(`       Command: "${unpackerResult.cmd}" "${imageSrc}" "${rootFolder}"`);
+          try {
+            const runCustom = spawnSync(unpackerResult.cmd, [imageSrc, rootFolder]);
+            logsList.push(`       Custom unpacker exit code: ${runCustom.status}`);
+            if (runCustom.error) {
+              logsList.push(`       Custom unpacker execution error: ${runCustom.error.message}`);
+            }
+            if (countFilesInDir(rootFolder) > 0) {
+              logsList.push(`[SUCCESS] EXT4 Unpackaged: Successfully extracted ${partName} filesystem blocks using custom exe unpacker.`);
+              extractedWithTools = true;
+            }
+          } catch (exeErr: any) {
+            logsList.push(`[WARN] Custom unpacker crash/failure: ${exeErr.message}`);
+          }
+        }
+
+        if (!extractedWithTools) {
+          // Cascade 2: 7-Zip (7z)
+          logsList.push(`[EXEC] Running 7z extraction command on ${path.basename(imageSrc)}...`);
+          const run7z = spawnSync('7z', ['x', imageSrc, `-o${rootFolder}`, '-y']);
+          logsList.push(`       7z exit code: ${run7z.status}`);
+          if (run7z.status === 0 && countFilesInDir(rootFolder) > 0) {
+            logsList.push(`[SUCCESS] EXT4 Unpackaged: Successfully extracted ${partName} filesystem blocks using 7-Zip (7z).`);
             extractedWithTools = true;
           } else {
-            // Cascade 3: debugfs
-            logsList.push(`[EXEC] Running debugfs interactive rdump command on ${path.basename(imageSrc)}...`);
-            const runDebugfs = spawnSync('debugfs', ['-R', `rdump / ${rootFolder}`, imageSrc]);
-            logsList.push(`       debugfs exit code: ${runDebugfs.status}`);
-            if (runDebugfs.status === 0 && countFilesInDir(rootFolder) > 0) {
-              logsList.push(`[SUCCESS] EXT4 Unpackaged: Successfully extracted ${partName} filesystem layers using debugfs.`);
+            // Cascade 3: 7za
+            logsList.push(`[EXEC] Running 7za extraction command on ${path.basename(imageSrc)}...`);
+            const run7za = spawnSync('7za', ['x', imageSrc, `-o${rootFolder}`, '-y']);
+            logsList.push(`       7za exit code: ${run7za.status}`);
+            if (run7za.status === 0 && countFilesInDir(rootFolder) > 0) {
+              logsList.push(`[SUCCESS] EXT4 Unpackaged: Successfully extracted ${partName} filesystem blocks using 7za.`);
               extractedWithTools = true;
             } else {
-              // Cascade 4: try direct mount check (can only work if root permissions present)
-              logsList.push(`[WARN] Native and debugfs extfs tools unsuccessful or yielded no files.`);
+              // Cascade 4: debugfs
+              logsList.push(`[EXEC] Running debugfs interactive rdump command on ${path.basename(imageSrc)}...`);
+              const runDebugfs = spawnSync('debugfs', ['-R', `rdump / ${rootFolder}`, imageSrc]);
+              logsList.push(`       debugfs exit code: ${runDebugfs.status}`);
+              if (runDebugfs.status === 0 && countFilesInDir(rootFolder) > 0) {
+                logsList.push(`[SUCCESS] EXT4 Unpackaged: Successfully extracted ${partName} filesystem layers using debugfs.`);
+                extractedWithTools = true;
+              } else {
+                // Cascade 5: try direct mount check (can only work if root permissions present)
+                logsList.push(`[WARN] Native and debugfs extfs tools unsuccessful or yielded no files.`);
+              }
             }
           }
         }

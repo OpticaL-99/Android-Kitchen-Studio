@@ -85,7 +85,12 @@ export const PartitionStudio: React.FC<PartitionStudioProps> = ({
 
   // Read attached partition image files inside the Temp/Partitions tree in Monaco
   const attachedPartitionFiles = (Object.values(tree) as FileNode[])
-    .filter(node => node.type === 'file' && node.id.startsWith('root/Temp/Partitions/') && node.name.toLowerCase().endsWith('.img'))
+    .filter(node => {
+      const lower = node.name.toLowerCase();
+      return node.type === 'file' && 
+             node.id.startsWith('root/Temp/Partitions/') && 
+             (lower.endsWith('.img') || lower.endsWith('.ext4') || lower.endsWith('.ext3') || lower.endsWith('.ext2'));
+    })
     .map(node => {
       const parts = node.id.split('/');
       const partitionName = parts[3] || 'unknown';
@@ -111,9 +116,14 @@ export const PartitionStudio: React.FC<PartitionStudioProps> = ({
       return { status: 'idle', label: 'Idle • No File Attached' };
     }
     
-    const hasImg = siblingNodes.some(node => node.type === 'file' && node.name.toLowerCase().endsWith('.img'));
-    const hasExtraFiles = siblingNodes.some(node => node.type === 'file' && !node.name.toLowerCase().endsWith('.img')) || 
-                           siblingNodes.some(node => node.type === 'folder');
+    const hasImg = siblingNodes.some(node => {
+      const lower = node.name.toLowerCase();
+      return node.type === 'file' && (lower.endsWith('.img') || lower.endsWith('.ext4') || lower.endsWith('.ext3') || lower.endsWith('.ext2'));
+    });
+    const hasExtraFiles = siblingNodes.some(node => {
+      const lower = node.name.toLowerCase();
+      return node.type === 'file' && !(lower.endsWith('.img') || lower.endsWith('.ext4') || lower.endsWith('.ext3') || lower.endsWith('.ext2'));
+    }) || siblingNodes.some(node => node.type === 'folder');
     
     if (hasExtraFiles) {
       return { status: 'unpacked', label: 'Unpacked • Workspace Active' };
@@ -446,7 +456,7 @@ export const PartitionStudio: React.FC<PartitionStudioProps> = ({
             <input 
               type="file" 
               ref={fileInputRef} 
-              accept=".img" 
+              accept=".img,.ext2,.ext3,.ext4" 
               onChange={handleWebFileChange} 
               className="hidden" 
             />
@@ -461,7 +471,7 @@ export const PartitionStudio: React.FC<PartitionStudioProps> = ({
               }`}
             >
               <Folder className="h-4 w-4 text-white" />
-              Browse & Attach Partition (.img)
+              Browse & Attach Partition (.img, .ext)
             </button>
 
             {/* Registered dynamic partitions list */}
