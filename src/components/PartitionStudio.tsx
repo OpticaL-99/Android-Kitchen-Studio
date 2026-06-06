@@ -251,8 +251,10 @@ export const PartitionStudio: React.FC<PartitionStudioProps> = ({
           }
         });
 
-        addTerminalLine(`Partition images unpacked into workspace node successfully: Temp/Partitions/${result.partitionId}`, 'success');
+        const capitalizedName = result.partitionId.charAt(0).toUpperCase() + result.partitionId.slice(1).toLowerCase();
+        addTerminalLine(`Partition images unpacked into workspace node successfully: Projects/${capitalizedName}`, 'success');
         onRefreshWorkspace();
+        onSelectNodeInExplorer(`root/Projects/${capitalizedName}`);
       } else {
         setUnpackStatus('failed');
         showLog(`[ERROR] Unpacking failed: ${result.error}`);

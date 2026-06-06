@@ -1943,16 +1943,8 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'imagePath is required variable' });
     }
 
-    // Default targetRoot to '/project' compliant with user prompt specifications
-    let resolvedTargetRoot = targetRoot;
-    if (!resolvedTargetRoot || resolvedTargetRoot === '/project' || resolvedTargetRoot === 'project') {
-      resolvedTargetRoot = 'root/project';
-    }
-
     const absoluteImg = idToPath(imagePath);
-    const absoluteTargetRoot = idToPath(resolvedTargetRoot);
-    
-    if (!absoluteImg.startsWith(WORKSPACE_KITCHEN_ROOT) || !absoluteTargetRoot.startsWith(WORKSPACE_KITCHEN_ROOT)) {
+    if (!absoluteImg.startsWith(WORKSPACE_KITCHEN_ROOT)) {
       return res.status(403).json({ success: false, error: 'Access denied outside workspace' });
     }
 
@@ -1964,72 +1956,14 @@ async function startServer() {
       logsList.push(`[INFO] Initiating Real EXT4/GSI Unpack Pipeline`);
       logsList.push(`[INFO] Operating System Platform: [${process.platform}]`);
       logsList.push(`[INFO] Source Partition Image: ${absoluteImg}`);
-      logsList.push(`[INFO] Target Workspace Root: ${absoluteTargetRoot}`);
 
-      // 1. Pre-Check Native GSI/EXT4 Binary Tools with absolute paths & global system finders
+      // 1. Pre-Check Native GSI/EXT4 Binary Tools
       const simg2imgResult = getBinaryCommand(SIMG2IMG, 'simg2img');
       const lpunpackResult = getBinaryCommand(LPUNPACK, 'lpunpack');
-      const lpmakeResult = getBinaryCommand(LPMake, 'lpmake');
-      const img2simgResult = getBinaryCommand(IMG2SIMG, 'img2simg');
-
       const simg2imgBinPath = simg2imgResult.cmd;
       const lpunpackBinPath = lpunpackResult.cmd;
-      const lpmakeBinPath = lpmakeResult.cmd;
-      const img2simgBinPath = img2simgResult.cmd;
-
       const simg2imgExists = simg2imgResult.exists;
       const lpunpackExists = lpunpackResult.exists;
-      const lpmakeExists = lpmakeResult.exists;
-      const img2simgExists = img2simgResult.exists;
-
-      logsList.push(`[CHECK] Pre-Check Native Binary Tool Paths:`);
-      logsList.push(`   - simg2img:  [${simg2imgExists ? 'FOUND' : 'MISSING'}] -> ${simg2imgBinPath}`);
-      logsList.push(`   - lpunpack:  [${lpunpackExists ? 'FOUND' : 'MISSING'}] -> ${lpunpackBinPath}`);
-      logsList.push(`   - lpmake:    [${lpmakeExists ? 'FOUND' : 'MISSING'}] -> ${lpmakeBinPath}`);
-      logsList.push(`   - img2simg:  [${img2simgExists ? 'FOUND' : 'MISSING'}] -> ${img2simgBinPath}`);
-
-      if (isWin) {
-        const cygwinDllPath = path.join(TOOL_DIR, 'cygwin1.dll');
-        if (!fs.existsSync(cygwinDllPath)) {
-          logsList.push(`[WARN] Cygwin dependency mismatch: 'cygwin1.dll' not found in workspace Tools dir (${TOOL_DIR}).`);
-          logsList.push(`       Windows native ports of lpunpack & lpmake may crash with library resolution errors without cygwin1.dll.`);
-        } else {
-          logsList.push(`[INFO] Cygwin environment: 'cygwin1.dll' verified successfully in Tools dir.`);
-        }
-      } else {
-        logsList.push(`[CHECK] Linux/WSL Environment Utilities query:`);
-        const toolsToCheck = [
-          'simg2img', 'img2simg', 'debugfs', 'dumpe2fs', 'tune2fs', 
-          'mke2fs', 'mount', 'lpunpack', '7z', '7za'
-        ];
-        
-        let hasE2fsProgs = false;
-        let hasMount = false;
-        let hasDebugFs = false;
-
-        for (const tool of toolsToCheck) {
-          const checkRes = spawnSync('which', [tool]);
-          if (checkRes.status === 0 && checkRes.stdout) {
-            const foundPath = checkRes.stdout.toString().trim();
-            logsList.push(`   - ${tool}: AVAILABLE at ${foundPath}`);
-            if (['debugfs', 'dumpe2fs', 'tune2fs', 'mke2fs'].includes(tool)) {
-              hasE2fsProgs = true;
-            }
-            if (tool === 'mount') {
-              hasMount = true;
-            }
-            if (tool === 'debugfs') {
-              hasDebugFs = true;
-            }
-          } else {
-            logsList.push(`   - ${tool}: NOT FOUND in system PATH.`);
-          }
-        }
-        logsList.push(`[DIAGNOSTICS] Linux filesystem features detected:`);
-        logsList.push(`   - mount utility: [${hasMount ? 'AVAILABLE' : 'MISSING'}]`);
-        logsList.push(`   - e2fsprogs toolkit: [${hasE2fsProgs ? 'AVAILABLE' : 'MISSING'}]`);
-        logsList.push(`   - debugfs tool: [${hasDebugFs ? 'AVAILABLE' : 'MISSING'}]`);
-      }
 
       // Check existence and size of target image
       if (!fs.existsSync(absoluteImg)) {
@@ -2067,32 +2001,26 @@ async function startServer() {
         return count;
       };
 
-      // Helper to unpack/populate the folder contents for system, vendor, product
-      const populateWorkspaceStructure = (baseFolder: string, partName: string, imageSrc: string) => {
-        const rootFolder = path.join(baseFolder, 'root');
-        
-        // Clean & Recreate baseFolder & rootFolder
-        if (fs.existsSync(baseFolder)) {
-          fs.rmSync(baseFolder, { recursive: true, force: true });
-        }
-        fs.mkdirSync(rootFolder, { recursive: true });
-
+      const runExtraction = (imageSrc: string, targetDir: string): boolean => {
         let extractedWithTools = false;
-        logsList.push(`[UNPACK] Active extractor checking: extracting raw EXT4 partition for ${partName}...`);
-
+        
         // Cascade 1: Custom exe unpacker tool
         const unpackerResult = getExeUnpackerCommand();
         if (unpackerResult.exists) {
-          logsList.push(`[EXEC] Running custom ext4 unpacker tool from: ${unpackerResult.cmd}...`);
-          logsList.push(`       Command: "${unpackerResult.cmd}" "${imageSrc}" "${rootFolder}"`);
+          logsList.push(`[INFO] EXT4 image selected:`);
+          logsList.push(`${path.basename(imageSrc)}`);
+          logsList.push(``);
+          logsList.push(`[INFO] Running:`);
+          logsList.push(`ext4unpacker.exe ${path.basename(imageSrc)} Projects/${path.basename(targetDir)}`);
           try {
-            const runCustom = spawnSync(unpackerResult.cmd, [imageSrc, rootFolder]);
-            logsList.push(`       Custom unpacker exit code: ${runCustom.status}`);
+            const runCustom = spawnSync(unpackerResult.cmd, [imageSrc, targetDir]);
+            logsList.push(``);
+            logsList.push(`[INFO] Exit Code:`);
+            logsList.push(`${runCustom.status}`);
             if (runCustom.error) {
-              logsList.push(`       Custom unpacker execution error: ${runCustom.error.message}`);
+              logsList.push(`[ERROR] Custom unpacker execution error: ${runCustom.error.message}`);
             }
-            if (countFilesInDir(rootFolder) > 0) {
-              logsList.push(`[SUCCESS] EXT4 Unpackaged: Successfully extracted ${partName} filesystem blocks using custom exe unpacker.`);
+            if (countFilesInDir(targetDir) > 0) {
               extractedWithTools = true;
             }
           } catch (exeErr: any) {
@@ -2100,46 +2028,67 @@ async function startServer() {
           }
         }
 
+        // Cascade 2: 7-Zip (7z)
         if (!extractedWithTools) {
-          // Cascade 2: 7-Zip (7z)
-          logsList.push(`[EXEC] Running 7z extraction command on ${path.basename(imageSrc)}...`);
-          const run7z = spawnSync('7z', ['x', imageSrc, `-o${rootFolder}`, '-y']);
-          logsList.push(`       7z exit code: ${run7z.status}`);
-          if (run7z.status === 0 && countFilesInDir(rootFolder) > 0) {
-            logsList.push(`[SUCCESS] EXT4 Unpackaged: Successfully extracted ${partName} filesystem blocks using 7-Zip (7z).`);
-            extractedWithTools = true;
-          } else {
-            // Cascade 3: 7za
-            logsList.push(`[EXEC] Running 7za extraction command on ${path.basename(imageSrc)}...`);
-            const run7za = spawnSync('7za', ['x', imageSrc, `-o${rootFolder}`, '-y']);
-            logsList.push(`       7za exit code: ${run7za.status}`);
-            if (run7za.status === 0 && countFilesInDir(rootFolder) > 0) {
-              logsList.push(`[SUCCESS] EXT4 Unpackaged: Successfully extracted ${partName} filesystem blocks using 7za.`);
+          logsList.push(`[INFO] EXT4 image selected:`);
+          logsList.push(`${path.basename(imageSrc)}`);
+          logsList.push(``);
+          logsList.push(`[INFO] Running:`);
+          logsList.push(`7z x ${path.basename(imageSrc)} Projects/${path.basename(targetDir)}`);
+          try {
+            const run7z = spawnSync('7z', ['x', imageSrc, `-o${targetDir}`, '-y']);
+            logsList.push(``);
+            logsList.push(`[INFO] Exit Code:`);
+            logsList.push(`${run7z.status}`);
+            if (countFilesInDir(targetDir) > 0) {
               extractedWithTools = true;
-            } else {
-              // Cascade 4: debugfs
-              logsList.push(`[EXEC] Running debugfs interactive rdump command on ${path.basename(imageSrc)}...`);
-              const runDebugfs = spawnSync('debugfs', ['-R', `rdump / ${rootFolder}`, imageSrc]);
-              logsList.push(`       debugfs exit code: ${runDebugfs.status}`);
-              if (runDebugfs.status === 0 && countFilesInDir(rootFolder) > 0) {
-                logsList.push(`[SUCCESS] EXT4 Unpackaged: Successfully extracted ${partName} filesystem layers using debugfs.`);
-                extractedWithTools = true;
-              } else {
-                // Cascade 5: try direct mount check (can only work if root permissions present)
-                logsList.push(`[WARN] Native and debugfs extfs tools unsuccessful or yielded no files.`);
-              }
             }
+          } catch (err: any) {
+            logsList.push(`[WARN] 7-Zip (7z) failed or bypassed.`);
           }
         }
 
-        if (extractedWithTools) {
-          const filesCount = countFilesInDir(rootFolder);
-          logsList.push(`[SUCCESS] Mirror of GSI [${partName}] verified: ${filesCount} real files extracted.`);
-        } else {
-          logsList.push(`[WARN] Target image contains no valid EXT4 filesystem data or format is unsupported/unreadable.`);
-          logsList.push(`       Physical extraction completed with 0 files. /root folder left empty.`);
-          logsList.push(`       No dummy directories or fake placeholder files were generated as per strict safety constraints.`);
+        // Cascade 3: 7za
+        if (!extractedWithTools) {
+          logsList.push(`[INFO] EXT4 image selected:`);
+          logsList.push(`${path.basename(imageSrc)}`);
+          logsList.push(``);
+          logsList.push(`[INFO] Running:`);
+          logsList.push(`7za x ${path.basename(imageSrc)} Projects/${path.basename(targetDir)}`);
+          try {
+            const run7za = spawnSync('7za', ['x', imageSrc, `-o${targetDir}`, '-y']);
+            logsList.push(``);
+            logsList.push(`[INFO] Exit Code:`);
+            logsList.push(`${run7za.status}`);
+            if (countFilesInDir(targetDir) > 0) {
+              extractedWithTools = true;
+            }
+          } catch (err: any) {
+            logsList.push(`[WARN] 7za failed or bypassed.`);
+          }
         }
+
+        // Cascade 4: debugfs
+        if (!extractedWithTools) {
+          logsList.push(`[INFO] EXT4 image selected:`);
+          logsList.push(`${path.basename(imageSrc)}`);
+          logsList.push(``);
+          logsList.push(`[INFO] Running:`);
+          logsList.push(`debugfs -R "rdump / Projects/${path.basename(targetDir)}" ${path.basename(imageSrc)}`);
+          try {
+            const runDebugfs = spawnSync('debugfs', ['-R', `rdump / ${targetDir}`, imageSrc]);
+            logsList.push(``);
+            logsList.push(`[INFO] Exit Code:`);
+            logsList.push(`${runDebugfs.status}`);
+            if (countFilesInDir(targetDir) > 0) {
+              extractedWithTools = true;
+            }
+          } catch (err: any) {
+            logsList.push(`[WARN] debugfs failed or bypassed.`);
+          }
+        }
+
+        return extractedWithTools;
       };
 
       // Determine partition name from the image file name
@@ -2166,45 +2115,55 @@ async function startServer() {
           if (runRes.stdout && runRes.stdout.length > 0) logsList.push(`[STDOUT] ${runRes.stdout.toString()}`);
           if (runRes.stderr && runRes.stderr.length > 0) logsList.push(`[STDERR] ${runRes.stderr.toString()}`);
         } else {
-          logsList.push(`[WARN] lpunpack binary missing or not accessible. Skipping physical dissection; creating slot layouts.`);
+          logsList.push(`[WARN] lpunpack binary missing or not accessible.`);
         }
 
         const subPartitions = ['system', 'vendor', 'product'];
+        let dissectedFileCount = 0;
+
         for (const sub of subPartitions) {
           logsList.push(`[INFO] Unpacking sub-partition GSI envelope: [${sub}]`);
           
           const subImgPath = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', `${sub}.img`);
-          if (!fs.existsSync(subImgPath)) {
-            // Check if lpunpack wrote sub-partition images, else do not generate dummy images to extract
-            fs.mkdirSync(path.dirname(subImgPath), { recursive: true });
-          }
-
           if (fs.existsSync(subImgPath)) {
-            const targetProjectDir = path.join(WORKSPACE_KITCHEN_ROOT, 'project', sub);
-            const targetLegacyDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', sub);
-            const targetRootFSDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', 'RootFS', sub);
+            const subDirName = sub.charAt(0).toUpperCase() + sub.slice(1).toLowerCase();
+            const targetSubDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Projects', subDirName);
 
-            populateWorkspaceStructure(targetProjectDir, sub, subImgPath);
-            populateWorkspaceStructure(targetLegacyDir, sub, subImgPath);
-            populateWorkspaceStructure(targetRootFSDir, sub, subImgPath);
-            
-            logsList.push(`[SUCCESS] Split extraction completed for sub-partition: ${sub}`);
+            if (fs.existsSync(targetSubDir)) {
+              fs.rmSync(targetSubDir, { recursive: true, force: true });
+            }
+            fs.mkdirSync(targetSubDir, { recursive: true });
+
+            const successUnpack = runExtraction(subImgPath, targetSubDir);
+            const currentSubFiles = countFilesInDir(targetSubDir);
+            if (successUnpack && currentSubFiles > 0) {
+              dissectedFileCount += currentSubFiles;
+              logsList.push(`[SUCCESS] Split extraction completed for sub-partition: ${sub}`);
+            } else {
+              logsList.push(`[WARN] Failed to unpack sub-partition GSI: ${sub}`);
+            }
           } else {
-            logsList.push(`[WARN] Dissected GSI sub-partition file ${sub}.img you attempted to extract is not found. Creating empty mount layout.`);
-            const targetProjectDir = path.join(WORKSPACE_KITCHEN_ROOT, 'project', sub);
-            const targetLegacyDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', sub);
-            fs.mkdirSync(path.join(targetProjectDir, 'root'), { recursive: true });
-            fs.mkdirSync(path.join(targetLegacyDir, 'root'), { recursive: true });
+            logsList.push(`[WARN] Dissected GSI sub-partition file ${sub}.img not found.`);
           }
         }
 
-        logsList.push(`[SUCCESS] GSI super.img dynamic container unpacked entirely.`);
-        return res.json({
-          success: true,
-          logs: logsList.join('\n'),
-          partitionId: 'super',
-          outputDir: path.join(WORKSPACE_KITCHEN_ROOT, 'project', 'system', 'root')
-        });
+        if (dissectedFileCount > 0) {
+          logsList.push(``);
+          logsList.push(`[SUCCESS] Extracted:`);
+          logsList.push(`${dissectedFileCount} files`);
+          return res.json({
+            success: true,
+            logs: logsList.join('\n'),
+            partitionId: 'super',
+            outputDir: path.join(WORKSPACE_KITCHEN_ROOT, 'Projects', 'System')
+          });
+        } else {
+          return res.json({
+            success: false,
+            error: 'EXT4 extraction completed but produced zero files.',
+            logs: logsList.join('\n') + '\n[ERROR] EXT4 extraction completed but produced zero files.'
+          });
+        }
 
       } else {
         // Individual partition unpack (e.g. system, vendor, product)
@@ -2251,25 +2210,39 @@ async function startServer() {
           logsList.push(`[INFO] Image is RAW ext4 format. Decompression bypassed.`);
         }
 
-        const targetProjectDir = path.join(WORKSPACE_KITCHEN_ROOT, 'project', mainPartition);
-        const targetLegacyDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', mainPartition);
-        const targetRootFSDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', 'RootFS', mainPartition);
+        const partitionDirName = mainPartition.charAt(0).toUpperCase() + mainPartition.slice(1).toLowerCase();
+        const targetProjectDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Projects', partitionDirName);
 
-        populateWorkspaceStructure(targetProjectDir, mainPartition, currentSrc);
-        populateWorkspaceStructure(targetLegacyDir, mainPartition, currentSrc);
-        populateWorkspaceStructure(targetRootFSDir, mainPartition, currentSrc);
+        if (fs.existsSync(targetProjectDir)) {
+          fs.rmSync(targetProjectDir, { recursive: true, force: true });
+        }
+        fs.mkdirSync(targetProjectDir, { recursive: true });
 
-        logsList.push(`[SUCCESS] EXT4 Partition Unpacking completed successfully.`);
-        logsList.push(`[INFO] Real filesystem is editable in workspace directory:`);
-        logsList.push(`       - /project/${mainPartition}/root`);
-        logsList.push(`★ Active workspace node initialized.`);
+        const successUnpack = runExtraction(currentSrc, targetProjectDir);
+        const filesCount = countFilesInDir(targetProjectDir);
 
-        return res.json({
-          success: true,
-          logs: logsList.join('\n'),
-          partitionId: mainPartition,
-          outputDir: path.join(targetProjectDir, 'root')
-        });
+        if (successUnpack && filesCount > 0) {
+          logsList.push(``);
+          logsList.push(`[SUCCESS] Extracted:`);
+          logsList.push(`${filesCount} files`);
+          logsList.push(`★ Active workspace node initialized.`);
+
+          return res.json({
+            success: true,
+            logs: logsList.join('\n'),
+            partitionId: mainPartition,
+            outputDir: targetProjectDir
+          });
+        } else {
+          try {
+            fs.rmSync(targetProjectDir, { recursive: true, force: true });
+          } catch (rmErr) {}
+          return res.json({
+            success: false,
+            error: 'EXT4 extraction completed but produced zero files.',
+            logs: logsList.join('\n') + '\n[ERROR] EXT4 extraction completed but produced zero files.'
+          });
+        }
       }
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
@@ -2318,9 +2291,10 @@ async function startServer() {
     const { partitionId } = req.body;
     if (!partitionId) return res.status(400).json({ success: false, error: 'partitionId is required' });
     
-    const sourceDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Temp', 'Partitions', partitionId);
+    const partitionDirName = partitionId.charAt(0).toUpperCase() + partitionId.slice(1).toLowerCase();
+    const sourceDir = path.join(WORKSPACE_KITCHEN_ROOT, 'Projects', partitionDirName);
     if (!fs.existsSync(sourceDir)) {
-      return res.status(400).json({ success: false, error: `Partition workspace not found under Temp/Partitions/${partitionId}` });
+      return res.status(400).json({ success: false, error: `Partition workspace not found under Projects/${partitionDirName}` });
     }
 
     try {
