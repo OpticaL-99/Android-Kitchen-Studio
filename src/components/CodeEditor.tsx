@@ -74,6 +74,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const [localContent, setLocalContent] = useState('');
   const [isSaved, setIsSaved] = useState(true);
   const lastTypedValueRef = React.useRef('');
+  const mountStartRef = React.useRef(Date.now());
 
   // Binary states
   const [binaryInfo, setBinaryInfo] = useState<any | null>(null);
@@ -489,6 +490,14 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
             theme="vs-dark"
             value={localContent}
             onChange={handleEditorChange}
+            onMount={() => {
+              const elapsed = Date.now() - mountStartRef.current;
+              console.log(`[PROFILER] Monaco initialized in ${elapsed}ms`);
+              const isElectron = typeof window !== 'undefined' && 'electronAPI' in window;
+              if (isElectron && (window as any).electronAPI && (window as any).electronAPI.reportClientProfile) {
+                (window as any).electronAPI.reportClientProfile({ monacoInitTime: elapsed });
+              }
+            }}
             options={{
               fontSize: 12,
               lineHeight: 19,

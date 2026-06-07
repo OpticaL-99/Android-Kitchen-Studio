@@ -12,6 +12,13 @@ const https = require('https');
 const IS_WIN = process.platform === 'win32';
 const WORKSPACE_KITCHEN_ROOT = IS_WIN ? 'C:\\AndroidKitchen' : path.join(process.cwd(), 'C_AndroidKitchen');
 
+const processProfiler = {
+  backendStartupTime: 0,
+  workspaceScanTime: 0,
+  explorerRenderTime: 0,
+  monacoInitTime: 0,
+};
+
 const TOOL_DIR = path.join(WORKSPACE_KITCHEN_ROOT, 'Tools');
 const MAGISKBOOT = path.join(TOOL_DIR, 'magiskboot.exe');
 const LPUNPACK = path.join(TOOL_DIR, 'lpunpack.exe');
@@ -240,6 +247,7 @@ function walkDir(dir, baseId) {
 }
 
 function walkWorkspaceFull() {
+  const startTime = Date.now();
   const results = {};
   results['root'] = {
     id: 'root',
@@ -252,6 +260,131 @@ function walkWorkspaceFull() {
   const childrenResults = walkDir(WORKSPACE_KITCHEN_ROOT, 'root');
   results['root'].children = Object.keys(childrenResults).filter(childId => childrenResults[childId].parentId === 'root');
   Object.assign(results, childrenResults);
+  
+  const duration = Date.now() - startTime;
+  processProfiler.workspaceScanTime = duration;
+  if (duration > 100) {
+    console.log(`[PERF] scanWorkspaceFull: ${duration} ms`);
+  }
+  return results;
+}
+
+function walkFolderChildren(folderId) {
+  const startTime = Date.now();
+  const folderPath = idToPath(folderId);
+  const results = {};
+  
+  if (!fs.existsSync(folderPath)) {
+    return results;
+  }
+  
+  const isRoot = folderId === 'root';
+  try {
+    const folderStat = fs.lstatSync(folderPath);
+    if (folderStat.isDirectory()) {
+      results[folderId] = {
+        id: folderId,
+        name: isRoot ? (IS_WIN ? 'C:\\AndroidKitchen' : 'C:\\AndroidKitchen (Dev)') : path.basename(folderPath),
+        type: 'folder',
+        parentId: isRoot ? null : pathToId(path.dirname(folderPath)),
+        children: [],
+        childrenLoaded: true
+      };
+    }
+  } catch (err) {
+    return results;
+  }
+
+  let list = [];
+  try {
+    list = fs.readdirSync(folderPath);
+  } catch (err) {
+    return results;
+  }
+
+  const childrenIds = [];
+  for (const file of list) {
+    try {
+      const fullPath = path.join(folderPath, file);
+      const id = pathToId(fullPath);
+      const stat = fs.lstatSync(fullPath);
+      
+      childrenIds.push(id);
+      
+      if (stat.isDirectory()) {
+        results[id] = {
+          id,
+          name: file,
+          type: 'folder',
+          parentId: folderId,
+          children: [],
+          childrenLoaded: false
+        };
+      } else {
+        results[id] = {
+          id,
+          name: file,
+          type: 'file',
+          parentId: folderId,
+          children: [],
+        };
+        const isText = /\.(xml|yml|prop|cfg|sh|smali|txt|properties|json|md|rc)$/i.test(file) || /fstab/i.test(file);
+        if (isText && stat.size < 100 * 1024) {
+          try {
+            results[id].content = fs.readFileSync(fullPath, 'utf8');
+          } catch (_) {}
+        }
+      }
+    } catch (e) {
+      // Ignore
+    }
+  }
+
+  if (results[folderId]) {
+    results[folderId].children = childrenIds;
+  }
+
+  const duration = Date.now() - startTime;
+  if (duration > 100) {
+    console.log(`[PERF] walkFolderChildren (${folderId}): ${duration} ms`);
+  }
+
+  return results;
+}
+
+function walkWorkspaceExpanded(expandedIds = []) {
+  const startTime = Date.now();
+  
+  let results = walkFolderChildren('root');
+  
+  if (expandedIds && expandedIds.length > 0) {
+    const expandedSet = new Set(expandedIds);
+    // Sort expanded IDs by depth (length of ID path) so parents are loaded before children
+    const sortedExpanded = [...expandedSet].sort((a, b) => a.split('/').length - b.split('/').length);
+    
+    for (const folderId of sortedExpanded) {
+      if (folderId === 'root') continue;
+      
+      const folderPath = idToPath(folderId);
+      if (fs.existsSync(folderPath)) {
+        const childrenResults = walkFolderChildren(folderId);
+        Object.assign(results, childrenResults);
+        
+        // Update parent list pointer in results
+        const parentId = pathToId(path.dirname(folderPath));
+        if (results[parentId] && results[parentId].children && !results[parentId].children.includes(folderId)) {
+          results[parentId].children.push(folderId);
+        }
+      }
+    }
+  }
+  
+  const duration = Date.now() - startTime;
+  processProfiler.workspaceScanTime = duration;
+  if (duration > 100) {
+    console.log(`[PERF] scanWorkspace: ${duration} ms`);
+  }
+  
   return results;
 }
 
@@ -474,6 +607,7 @@ async function startBackend() {
       vitePort = 24678; // Reused, value doesn't matter since backend runs already
       
       const duration = Date.now() - startTime;
+      processProfiler.backendStartupTime = duration;
       console.log(`[ELECTRON] === STARTUP DIAGNOSTICS ===`);
       console.log(`[ELECTRON] Backend PID: REUSED`);
       console.log(`[ELECTRON] Selected backend port: ${backendPort}`);
@@ -600,6 +734,7 @@ async function startBackend() {
 
     if (success && !serverClosed) {
       const duration = Date.now() - startTime;
+      processProfiler.backendStartupTime = duration;
       console.log(`[ELECTRON] === STARTUP DIAGNOSTICS ===`);
       console.log(`[ELECTRON] Backend PID: ${serverProcess.pid}`);
       console.log(`[ELECTRON] Selected backend port: ${backendPort}`);
@@ -639,15 +774,48 @@ app.whenReady().then(() => {
     };
   });
 
-  ipcMain.handle('read-workspace-tree', () => {
-    return walkWorkspaceFull();
+  ipcMain.handle('read-workspace-tree', (event, expandedIds) => {
+    const startTime = Date.now();
+    const results = walkWorkspaceExpanded(expandedIds);
+    const duration = Date.now() - startTime;
+    if (duration > 100) {
+      console.log(`[PERF] scanWorkspace: ${duration} ms`);
+    }
+    return results;
   });
 
-  ipcMain.handle('read-file', (event, fileId) => {
+  ipcMain.handle('read-folder-children', (event, folderId) => {
+    const startTime = Date.now();
+    const results = walkFolderChildren(folderId);
+    const duration = Date.now() - startTime;
+    if (duration > 100) {
+      console.log(`[PERF] readFolderChildren (${folderId}): ${duration} ms`);
+    }
+    return results;
+  });
+
+  ipcMain.handle('get-startup-profile', () => {
+    return processProfiler;
+  });
+
+  ipcMain.handle('report-client-profile', (event, data) => {
+    Object.assign(processProfiler, data);
+    console.log(`[PROFILER] Updated profiling metrics from client:`, data);
+    return { success: true };
+  });
+
+  ipcMain.handle('read-file', async (event, fileId) => {
+    const startTime = Date.now();
     try {
       const fullPath = idToPath(fileId);
-      if (fs.existsSync(fullPath)) {
-        return fs.readFileSync(fullPath, 'utf8');
+      const exists = await fs.promises.access(fullPath).then(() => true).catch(() => false);
+      if (exists) {
+        const content = await fs.promises.readFile(fullPath, 'utf8');
+        const duration = Date.now() - startTime;
+        if (duration > 100) {
+          console.log(`[PERF] readFile (${fileId}): ${duration} ms`);
+        }
+        return content;
       }
       throw new Error(`File not found: ${fileId}`);
     } catch (err) {
@@ -656,23 +824,30 @@ app.whenReady().then(() => {
     }
   });
 
-  ipcMain.handle('get-binary-info', (event, fileId) => {
+  ipcMain.handle('get-binary-info', async (event, fileId) => {
     const crypto = require('crypto');
+    const startTime = Date.now();
     try {
       const fullPath = idToPath(fileId);
-      if (fs.existsSync(fullPath)) {
-        const stats = fs.statSync(fullPath);
+      const exists = await fs.promises.access(fullPath).then(() => true).catch(() => false);
+      if (exists) {
+        const stats = await fs.promises.stat(fullPath);
         const size = stats.size;
         
         // Read header slice
-        const fd = fs.openSync(fullPath, 'r');
+        const handle = await fs.promises.open(fullPath, 'r');
         const headerBuffer = Buffer.alloc(Math.min(size, 4096));
-        fs.readSync(fd, headerBuffer, 0, headerBuffer.length, 0);
-        fs.closeSync(fd);
+        await handle.read(headerBuffer, 0, headerBuffer.length, 0);
+        await handle.close();
         
         // Calculate SHA-256 hash
-        const rawBuffer = fs.readFileSync(fullPath);
-        const sha2 = crypto.createHash('sha256').update(rawBuffer).digest('hex');
+        const sha2 = await new Promise((resolve, reject) => {
+          const hash = crypto.createHash('sha256');
+          const stream = fs.createReadStream(fullPath);
+          stream.on('data', (chunk) => hash.update(chunk));
+          stream.on('end', () => resolve(hash.digest('hex')));
+          stream.on('error', (err) => reject(err));
+        });
         
         const fileName = path.basename(fullPath);
         const lowerName = fileName.toLowerCase();

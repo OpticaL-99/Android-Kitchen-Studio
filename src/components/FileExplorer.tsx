@@ -57,6 +57,17 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 }) => {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
 
+  React.useEffect(() => {
+    const renderStart = (window as any)._fRenderStart || Date.now();
+    const elapsed = Date.now() - renderStart;
+    console.log(`[PROFILER] FileExplorer rendered in ${elapsed}ms`);
+    
+    const isElectron = typeof window !== 'undefined' && 'electronAPI' in window;
+    if (isElectron && (window as any).electronAPI && (window as any).electronAPI.reportClientProfile) {
+      (window as any).electronAPI.reportClientProfile({ explorerRenderTime: elapsed });
+    }
+  }, []);
+
   // Retrieve the selected node if any
   const selectedNode = selectedNodeId ? tree[selectedNodeId] : null;
 

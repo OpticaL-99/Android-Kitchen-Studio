@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { 
   Terminal, 
   Settings, 
@@ -53,6 +53,10 @@ const isBinaryFile = (fileName: string): boolean => {
 export default function App() {
   const isElectron = typeof window !== 'undefined' && 'electronAPI' in window;
 
+  if (typeof window !== 'undefined' && !(window as any)._fRenderStart) {
+    (window as any)._fRenderStart = Date.now();
+  }
+
   // 1. Filesystem Tree State
   const [tree, setTree] = useState<ProjectTree>(() => getInitialTree());
 
@@ -61,6 +65,11 @@ export default function App() {
   const [expandedNodeIds, setExpandedNodeIds] = useState<Set<string>>(
     () => new Set(['root', 'root/Projects'])
   );
+
+  const expandedNodeIdsRef = useRef<Set<string>>(expandedNodeIds);
+  useEffect(() => {
+    expandedNodeIdsRef.current = expandedNodeIds;
+  }, [expandedNodeIds]);
 
   // 3. Editor Tabs states
   const [openTabs, setOpenTabs] = useState<string[]>([]);
@@ -118,11 +127,16 @@ export default function App() {
       setTree(treeData);
     };
 
+    const expandedIds = Array.from(expandedNodeIdsRef.current);
+    const scanStart = Date.now();
+
     if (isElectron && (window as any).electronAPI) {
-      (window as any).electronAPI.readWorkspaceTree()
+      (window as any).electronAPI.readWorkspaceTree(expandedIds)
         .then((treeData: any) => {
           if (treeData) {
             handleTreeData(treeData);
+            const scanTime = Date.now() - scanStart;
+            (window as any).electronAPI.reportClientProfile({ workspaceScanTime: scanTime });
           }
         })
         .catch((err: any) => {
@@ -130,7 +144,8 @@ export default function App() {
           addTerminalLine(`❌ Native filesystem bridge error: ${err.message}`, 'error');
         });
     } else {
-      fetch('/api/workspace/tree')
+      const queryParam = expandedIds.length > 0 ? `?expandedIds=${encodeURIComponent(JSON.stringify(expandedIds))}` : '';
+      fetch(`/api/workspace/tree${queryParam}`)
         .then(res => res.json())
         .then(data => {
           if (data.success && data.tree) {
@@ -355,18 +370,78 @@ export default function App() {
     addTerminalLine(`[FILESYSTEM] Synced deconstructed APK files into virtual directory "workspace/decompiled". Feel free to open details in Monaco Editor!`, 'success');
   }, [addTerminalLine]);
 
-  // Action: Toggles foldering items expanded state
+  // Action: Toggles foldering items expanded state with on-demand lazy loading!
   const handleToggleExpandFolder = useCallback((id: string) => {
     setExpandedNodeIds(prev => {
       const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
+      const isExpanding = !next.has(id);
+      
+      if (isExpanding) {
         next.add(id);
+        
+        // Find if this node needs loading
+        setTree(currentTree => {
+          const node = currentTree[id];
+          if (node && node.type === 'folder' && !node.childrenLoaded) {
+            // Initiate lazy load of children asynchronously
+            Promise.resolve().then(() => {
+              const fetchStart = Date.now();
+              if (isElectron && (window as any).electronAPI) {
+                (window as any).electronAPI.readFolderChildren(id)
+                  .then((results: any) => {
+                    const elapsed = Date.now() - fetchStart;
+                    if (elapsed > 100) {
+                      console.log(`[PERF] LazyLoaded folder children for ${id}: ${elapsed}ms`);
+                    }
+                    if (results && Object.keys(results).length > 0) {
+                      setTree(prevTree => {
+                        const updatedTree = { ...prevTree, ...results };
+                        if (updatedTree[id]) {
+                          updatedTree[id] = {
+                            ...updatedTree[id],
+                            children: results[id]?.children || [],
+                            childrenLoaded: true
+                          };
+                        }
+                        return updatedTree;
+                      });
+                    }
+                  })
+                  .catch((err: any) => console.error('Failed to lazy load children of', id, err));
+              } else {
+                fetch('/api/workspace/read-folder-children', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ folderId: id })
+                })
+                  .then(res => res.json())
+                  .then(data => {
+                    if (data.success && data.children) {
+                      setTree(prevTree => {
+                        const updatedTree = { ...prevTree, ...data.children };
+                        if (updatedTree[id]) {
+                          updatedTree[id] = {
+                            ...updatedTree[id],
+                            children: data.children[id]?.children || [],
+                            childrenLoaded: true
+                          };
+                        }
+                        return updatedTree;
+                      });
+                    }
+                  })
+                  .catch((err: any) => console.error('Failed to lazy load children of', id, err));
+              }
+            });
+          }
+          return currentTree;
+        });
+      } else {
+        next.delete(id);
       }
       return next;
     });
-  }, []);
+  }, [isElectron]);
 
   // Action: Single click selects and highlights folder or file node
   const handleSelectNode = useCallback((nodeId: string) => {
@@ -379,7 +454,7 @@ export default function App() {
   }, [tree, handleToggleExpandFolder]);
 
   // Action: Double-click expands folder or opens file in tabbed Monaco Editor
-  const handleDoubleClickNode = useCallback((nodeId: string) => {
+  const handleDoubleClickNode = useCallback(async (nodeId: string) => {
     const node = tree[nodeId];
     if (!node) return;
 
@@ -388,6 +463,46 @@ export default function App() {
     if (node.type === 'folder') {
       handleToggleExpandFolder(nodeId);
       return;
+    }
+
+    const nameLower = node.name.toLowerCase();
+    const extension = node.name.includes('.') ? node.name.substring(node.name.lastIndexOf('.')).toLowerCase() : '';
+    const isProtected = ['.apk', '.img', '.dat', '.bin', '.so'].includes(extension) || nameLower === 'boot.img';
+    
+    let fileSize = 0;
+    try {
+      if (isElectron && (window as any).electronAPI) {
+        const info = await (window as any).electronAPI.getBinaryInfo(nodeId);
+        if (info && info.success) {
+          fileSize = info.size;
+        }
+      } else {
+        const res = await fetch('/api/workspace/get-binary-info', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileId: nodeId })
+        });
+        const data = await res.json();
+        if (data && data.success) {
+          fileSize = data.size;
+        }
+      }
+    } catch (err) {
+      console.error('Error fetching file size metadata in handleDoubleClickNode:', err);
+    }
+
+    if (isProtected) {
+      const confirmOpen = window.confirm(`This is a protected system asset or binary file (${node.name}). Are you sure you want to open it in the editor?`);
+      if (!confirmOpen) {
+        addTerminalLine(`[EDITOR_PROTECT] Aborted opening protected asset: ${node.name}`, 'warn');
+        return;
+      }
+    } else if (fileSize > 5 * 1024 * 1024) {
+      const confirmOpen = window.confirm(`The file "${node.name}" is larger than 5 MB (${(fileSize / (1024 * 1024)).toFixed(2)} MB). Opening large files may cause editor slow-downs. Open anyway?`);
+      if (!confirmOpen) {
+        addTerminalLine(`[EDITOR_PROTECT] Aborted opening large file: ${node.name} (${(fileSize / (1024 * 1024)).toFixed(2)} MB)`, 'warn');
+        return;
+      }
     }
 
     const openTabAndFocus = () => {

@@ -254,6 +254,7 @@ function walkDir(dir: string, baseId: string): any {
 }
 
 function walkWorkspaceFull(): any {
+  const startTime = Date.now();
   const results: any = {};
   results['root'] = {
     id: 'root',
@@ -266,6 +267,129 @@ function walkWorkspaceFull(): any {
   const childrenResults = walkDir(WORKSPACE_KITCHEN_ROOT, 'root');
   results['root'].children = Object.keys(childrenResults).filter(childId => childrenResults[childId].parentId === 'root');
   Object.assign(results, childrenResults);
+
+  const duration = Date.now() - startTime;
+  if (duration > 100) {
+    console.log(`[PERF] scanWorkspaceFull: ${duration} ms`);
+  }
+  return results;
+}
+
+function walkFolderChildren(folderId: string): any {
+  const startTime = Date.now();
+  const folderPath = idToPath(folderId);
+  const results: any = {};
+  
+  if (!fs.existsSync(folderPath)) {
+    return results;
+  }
+  
+  const isRoot = folderId === 'root';
+  try {
+    const folderStat = fs.lstatSync(folderPath);
+    if (folderStat.isDirectory()) {
+      results[folderId] = {
+        id: folderId,
+        name: isRoot ? (IS_WIN ? 'C:\\AndroidKitchen' : 'C:\\AndroidKitchen (Dev)') : path.basename(folderPath),
+        type: 'folder',
+        parentId: isRoot ? null : pathToId(path.dirname(folderPath)),
+        children: [],
+        childrenLoaded: true
+      };
+    }
+  } catch (err) {
+    return results;
+  }
+
+  let list: string[] = [];
+  try {
+    list = fs.readdirSync(folderPath);
+  } catch (err) {
+    return results;
+  }
+
+  const childrenIds: string[] = [];
+  for (const file of list) {
+    try {
+      const fullPath = path.join(folderPath, file);
+      const id = pathToId(fullPath);
+      const stat = fs.lstatSync(fullPath);
+      
+      childrenIds.push(id);
+      
+      if (stat.isDirectory()) {
+        results[id] = {
+          id,
+          name: file,
+          type: 'folder',
+          parentId: folderId,
+          children: [],
+          childrenLoaded: false
+        };
+      } else {
+        results[id] = {
+          id,
+          name: file,
+          type: 'file',
+          parentId: folderId,
+          children: [],
+        };
+        const isText = /\.(xml|yml|prop|cfg|sh|smali|txt|properties|json|md|rc)$/i.test(file) || /fstab/i.test(file);
+        if (isText && stat.size < 100 * 1024) {
+          try {
+            results[id].content = fs.readFileSync(fullPath, 'utf8');
+          } catch (_) {}
+        }
+      }
+    } catch (e) {
+      // Ignore
+    }
+  }
+
+  if (results[folderId]) {
+    results[folderId].children = childrenIds;
+  }
+
+  const duration = Date.now() - startTime;
+  if (duration > 100) {
+    console.log(`[PERF] walkFolderChildren (${folderId}): ${duration} ms`);
+  }
+
+  return results;
+}
+
+function walkWorkspaceExpanded(expandedIds: string[] = []): any {
+  const startTime = Date.now();
+  
+  let results = walkFolderChildren('root');
+  
+  if (expandedIds && expandedIds.length > 0) {
+    const expandedSet = new Set(expandedIds);
+    // Sort expanded IDs by depth (length of ID path) so parents are loaded before children
+    const sortedExpanded = [...expandedSet].sort((a, b) => a.split('/').length - b.split('/').length);
+    
+    for (const folderId of sortedExpanded) {
+      if (folderId === 'root') continue;
+      
+      const folderPath = idToPath(folderId);
+      if (fs.existsSync(folderPath)) {
+        const childrenResults = walkFolderChildren(folderId);
+        Object.assign(results, childrenResults);
+        
+        // Update parent list pointer in results
+        const parentId = pathToId(path.dirname(folderPath));
+        if (results[parentId] && results[parentId].children && !results[parentId].children.includes(folderId)) {
+          results[parentId].children.push(folderId);
+        }
+      }
+    }
+  }
+  
+  const duration = Date.now() - startTime;
+  if (duration > 100) {
+    console.log(`[PERF] scanWorkspace: ${duration} ms`);
+  }
+  
   return results;
 }
 
@@ -470,8 +594,30 @@ async function startServer() {
   // API Route: Walk physical workspace directory structure
   app.get('/api/workspace/tree', (req, res) => {
     try {
-      const results = walkWorkspaceFull();
+      const { expandedIds } = req.query;
+      let ids: string[] = [];
+      if (typeof expandedIds === 'string') {
+        try {
+          ids = JSON.parse(expandedIds);
+        } catch (_) {}
+      } else if (Array.isArray(expandedIds)) {
+        ids = expandedIds as string[];
+      }
+      const results = ids.length > 0 ? walkWorkspaceExpanded(ids) : walkWorkspaceFull();
       res.json({ success: true, tree: results });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/workspace/read-folder-children', (req, res) => {
+    try {
+      const { folderId } = req.body;
+      if (!folderId) {
+        return res.status(400).json({ success: false, error: 'folderId is required' });
+      }
+      const results = walkFolderChildren(folderId);
+      res.json({ success: true, children: results });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }

@@ -8,7 +8,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 // Expose secure API endpoints to the React renderer
 contextBridge.exposeInMainWorld('electronAPI', {
   getAppInfo: () => ipcRenderer.invoke('get-app-info'),
-  readWorkspaceTree: () => ipcRenderer.invoke('read-workspace-tree'),
+  readWorkspaceTree: (expandedIds) => ipcRenderer.invoke('read-workspace-tree', expandedIds),
+  readFolderChildren: (folderId) => ipcRenderer.invoke('read-folder-children', folderId),
+  getStartupProfile: () => ipcRenderer.invoke('get-startup-profile'),
+  reportClientProfile: (data) => ipcRenderer.invoke('report-client-profile', data),
   readFile: (fileId) => ipcRenderer.invoke('read-file', fileId),
   getBinaryInfo: (fileId) => ipcRenderer.invoke('get-binary-info', fileId),
   saveFile: (fileId, content) => ipcRenderer.invoke('save-file', { fileId, content }),
