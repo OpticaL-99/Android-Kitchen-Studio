@@ -510,14 +510,22 @@ async function startBackend() {
       const tsxFilename = process.platform === 'win32' ? 'tsx.cmd' : 'tsx';
       const tsxPath = path.join(projectCwd, 'node_modules', '.bin', tsxFilename);
       
-      console.log(`[ELECTRON] Checking tsx path: ${tsxPath}`);
+      console.log(tsxPath);
+      console.log(fs.existsSync(tsxPath));
+
       if (!fs.existsSync(tsxPath)) {
         accumulatedLogs += `[ERROR] tsx executable not found at: ${tsxPath}\n`;
         console.error(`[ERROR] tsx executable not found at: ${tsxPath}`);
         throw new Error(`tsx executable not found at: ${tsxPath}`);
       }
-      executable = tsxPath;
-      args = ['server.ts'];
+
+      if (process.platform === 'win32') {
+        executable = 'cmd.exe';
+        args = ['/c', tsxPath, 'server.ts'];
+      } else {
+        executable = tsxPath;
+        args = ['server.ts'];
+      }
     } else {
       executable = 'node';
       args = [path.join(__dirname, '../dist/server.cjs')];
